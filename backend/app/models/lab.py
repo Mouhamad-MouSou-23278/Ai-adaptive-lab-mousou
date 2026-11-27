@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     JSON,
     String,
+    Text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -39,6 +40,9 @@ class Lab(Base):
     persistent_workspace = Column(Boolean, default=True)
     dependencies = Column(JSON, default=list)
     network_access = Column(Boolean, default=False)
+    database_enabled = Column(Boolean, default=False, nullable=False)
+    database_engine = Column(String, nullable=True)
+    init_sql = Column(Text, nullable=True)
     config_json = Column(JSON, nullable=False)
     status = Column(SqlEnum(LabStatus), default=LabStatus.draft)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

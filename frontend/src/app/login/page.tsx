@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { TerminalSquare } from "lucide-react";
+import { ShieldCheck, TerminalSquare } from "lucide-react";
 import { getMe, login } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -37,19 +37,25 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-[#F6F8FA] p-4">
+    <main className="flex min-h-screen flex-col items-center justify-center academic-hero-bg p-4">
       <Link href="/" className="mb-6 flex items-center gap-2.5 text-slate-900">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white">
-          <TerminalSquare className="h-4 w-4" />
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white shadow-md">
+          <TerminalSquare className="h-5 w-5" />
         </div>
-        <span className="text-base font-semibold tracking-tight">LabCloud Workspace</span>
+        <div>
+          <span className="text-base font-bold tracking-tight block">LabCloud Studio</span>
+          <span className="text-[11px] text-slate-500 block">Academic Coding &amp; DB Platform</span>
+        </div>
       </Link>
 
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Sign in to your account</CardTitle>
-          <p className="text-xs text-slate-500 mt-1">
-            Use your instructor or student credentials to access virtual coding labs.
+      <Card className="w-full max-w-md border-indigo-100 shadow-lg">
+        <CardHeader className="bg-gradient-to-r from-indigo-50/70 to-cyan-50/60">
+          <CardTitle className="flex items-center justify-between">
+            <span>Sign in to your account</span>
+            <ShieldCheck className="h-4 w-4 text-emerald-600" />
+          </CardTitle>
+          <p className="text-xs text-slate-600 mt-1">
+            Use your instructor or student credentials to access virtual coding &amp; PostgreSQL labs.
           </p>
         </CardHeader>
         <CardContent>
@@ -76,7 +82,7 @@ export default function LoginPage() {
               />
             </div>
             {error && (
-              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                 {error}
               </div>
             )}
@@ -86,7 +92,7 @@ export default function LoginPage() {
           </form>
           <p className="mt-4 text-center text-sm text-slate-600">
             Need an account?{" "}
-            <Link href="/register" className="font-medium text-slate-900 underline">
+            <Link href="/register" className="font-semibold text-indigo-600 hover:underline">
               Create account
             </Link>
           </p>

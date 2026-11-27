@@ -9,13 +9,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import auth, labs, templates, workspaces
 from app.api.websocket import execution_gateway
 from app.core.config import settings
-from app.core.database import init_db
+from app.core.database import engine, init_db
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    yield
+    try:
+        yield
+    finally:
+        await engine.dispose()
 
 
 app = FastAPI(

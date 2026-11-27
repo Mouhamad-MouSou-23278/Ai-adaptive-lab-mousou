@@ -2,7 +2,8 @@
 WebSocket Execution Gateway
 Endpoint: /ws/executions/{workspace_id}
 Authenticates via ?token=<JWT>, verifies workspace ownership, streams
-stdin/stdout/stderr/diagnostics/status/exit_code/timeout/cancellation,
+stdin/stdout/stderr/diagnostics/sql_result/db_state/status/exit_code/timeout/cancellation,
+supports direct SQL query execution against the student's isolated PostgreSQL DB,
 persists Execution records, and cleans up containers on disconnect or idle timeout.
 """
 
@@ -19,12 +20,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
+from app.api.routes.workspaces import ensure_workspace_sandbox_db
+from app.core.config import settings
 from app.core.database import AsyncSessionLocal, get_db
 from app.core.security import decode_token
 from app.models.execution import Execution, ExecutionStatus
 from app.models.user import User, UserRole
 from app.models.workspace import Workspace
 from app.modules.execution.manager import execution_manager
+from app.modules.execution.sql_runner import sandbox_db_manager
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -63,6 +67,26 @@ async def _get_workspace(
     ):
         return None
     return ws
+
+
+def _workspace_db_env(ws: Workspace) -> Optional[Dict[str, str]]:
+    if not (ws.db_name and ws.db_user and ws.db_password):
+        return None
+    return {
+        "DB_HOST": settings.SANDBOX_DB_CONTAINER_HOST,
+        "DB_PORT": str(settings.SANDBOX_DB_CONTAINER_PORT),
+        "DB_NAME": ws.db_name,
+        "DB_USER": ws.db_user,
+        "DB_PASSWORD": ws.db_password,
+        "JDBC_URL": (
+            f"jdbc:postgresql://{settings.SANDBOX_DB_CONTAINER_HOST}:"
+            f"{settings.SANDBOX_DB_CONTAINER_PORT}/{ws.db_name}"
+        ),
+        "DATABASE_URL": (
+            f"postgresql://{ws.db_user}:{ws.db_password}@"
+            f"{settings.SANDBOX_DB_CONTAINER_HOST}:{settings.SANDBOX_DB_CONTAINER_PORT}/{ws.db_name}"
+        ),
+    }
 
 
 async def _persist_execution_finish(
@@ -112,6 +136,8 @@ async def execution_websocket(
         await websocket.close(code=4004, reason="Workspace not found")
         return
 
+    await ensure_workspace_sandbox_db(workspace, db)
+
     await websocket.accept()
     logger.info("WS connected for workspace %s user %s", workspace_id, user.id)
 
@@ -123,6 +149,13 @@ async def execution_websocket(
             await websocket.send_text(json.dumps(event))
         except Exception:
             pass
+
+    # Push initial isolated DB snapshot immediately if DB is enabled for this workspace
+    if workspace.db_name and workspace.db_user and workspace.db_password:
+        init_state = await sandbox_db_manager.inspect_database_state(
+            workspace.db_name, workspace.db_user, workspace.db_password
+        )
+        await send_event({"type": "db_state", "state": init_state})
 
     async def _on_execution_complete(
         exec_id: str,
@@ -164,7 +197,6 @@ async def execution_websocket(
                         )
                         continue
 
-                    # Reset stdin queue for fresh execution
                     stdin_queue = asyncio.Queue()
                     exec_id = str(uuid.uuid4())
                     active_execution_id = exec_id
@@ -189,7 +221,50 @@ async def execution_websocket(
                         output_callback=send_event,
                         runtime_version=workspace.lab.runtime_version,
                         on_complete=_on_execution_complete,
+                        db_credentials=_workspace_db_env(workspace),
                     )
+
+                elif msg_type == "run_sql":
+                    sql_text = str(msg.get("sql") or "")
+                    filename = str(msg.get("filename") or "console.sql")
+                    if not (workspace.db_name and workspace.db_user and workspace.db_password):
+                        await send_event(
+                            {
+                                "type": "sql_result",
+                                "filename": filename,
+                                "results": [],
+                                "error": "PostgreSQL sandbox database is not enabled for this lab.",
+                                "total_duration_ms": 0,
+                            }
+                        )
+                        continue
+
+                    res = await sandbox_db_manager.execute_sql(
+                        workspace.db_name,
+                        workspace.db_user,
+                        workspace.db_password,
+                        sql_text,
+                    )
+                    await send_event(
+                        {
+                            "type": "sql_result",
+                            "filename": filename,
+                            "results": res["results"],
+                            "error": res["error"],
+                            "total_duration_ms": res["total_duration_ms"],
+                        }
+                    )
+                    state = await sandbox_db_manager.inspect_database_state(
+                        workspace.db_name, workspace.db_user, workspace.db_password
+                    )
+                    await send_event({"type": "db_state", "state": state})
+
+                elif msg_type == "refresh_db":
+                    if workspace.db_name and workspace.db_user and workspace.db_password:
+                        state = await sandbox_db_manager.inspect_database_state(
+                            workspace.db_name, workspace.db_user, workspace.db_password
+                        )
+                        await send_event({"type": "db_state", "state": state})
 
                 elif msg_type == "stdin":
                     data = msg.get("data", "")

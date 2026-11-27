@@ -2,6 +2,8 @@
 
 import { ClarificationQuestion } from "@/lib/api";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 
 interface ClarificationFormProps {
   questions: ClarificationQuestion[];
@@ -19,13 +21,13 @@ export function ClarificationForm({
   }
 
   return (
-    <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/60 p-4">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wider text-amber-800">
-          Clarification Required ({questions.length})
+    <div className="space-y-3 rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50/80 to-orange-50/40 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
+          AI Clarification Questions ({questions.length})
         </span>
         <span className="text-xs text-amber-700">
-          Select approved options to complete the environment spec
+          Answer below to complete &amp; validate the lab template
         </span>
       </div>
 
@@ -33,12 +35,44 @@ export function ClarificationForm({
         {questions.map((q) => {
           const current = answers[q.id];
 
+          if (q.type === "text") {
+            const val = typeof current === "string" ? current : "";
+            const isMultiline = q.field === "init_sql";
+            return (
+              <div
+                key={q.id}
+                className="space-y-2 rounded-lg border border-amber-200/70 bg-white p-3.5 shadow-2xs"
+              >
+                <Label htmlFor={q.id} className="text-slate-900">
+                  {q.question}
+                </Label>
+                {isMultiline ? (
+                  <Textarea
+                    id={q.id}
+                    rows={3}
+                    placeholder={q.placeholder || "Optional starter SQL..."}
+                    value={val}
+                    onChange={(e) => onAnswerChange(q.id, q.field, e.target.value)}
+                    className="font-mono text-xs"
+                  />
+                ) : (
+                  <Input
+                    id={q.id}
+                    placeholder={q.placeholder || "Type your answer..."}
+                    value={val}
+                    onChange={(e) => onAnswerChange(q.id, q.field, e.target.value)}
+                  />
+                )}
+              </div>
+            );
+          }
+
           if (q.type === "checkbox") {
             const selected = Array.isArray(current) ? current : [];
             return (
               <div
                 key={q.id}
-                className="space-y-2 rounded-md border border-slate-200 bg-white p-3.5"
+                className="space-y-2 rounded-lg border border-amber-200/70 bg-white p-3.5 shadow-2xs"
               >
                 <Label className="text-slate-900">{q.question}</Label>
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -47,10 +81,10 @@ export function ClarificationForm({
                     return (
                       <label
                         key={opt}
-                        className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all ${
                           checked
-                            ? "border-slate-900 bg-slate-900 text-white"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                            ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
+                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-indigo-50"
                         }`}
                       >
                         <input
@@ -84,7 +118,7 @@ export function ClarificationForm({
             return (
               <div
                 key={q.id}
-                className="space-y-2 rounded-md border border-slate-200 bg-white p-3.5"
+                className="space-y-2 rounded-lg border border-amber-200/70 bg-white p-3.5 shadow-2xs"
               >
                 <Label className="text-slate-900">{q.question}</Label>
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -95,10 +129,10 @@ export function ClarificationForm({
                     return (
                       <label
                         key={opt}
-                        className={`flex cursor-pointer items-center gap-2 rounded-md border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-medium transition-all ${
                           active
-                            ? "border-slate-900 bg-slate-900 text-white"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                            ? "border-indigo-600 bg-indigo-600 text-white shadow-xs"
+                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-indigo-50"
                         }`}
                       >
                         <input
@@ -120,7 +154,7 @@ export function ClarificationForm({
           return (
             <div
               key={q.id}
-              className="space-y-2 rounded-md border border-slate-200 bg-white p-3.5"
+              className="space-y-2 rounded-lg border border-amber-200/70 bg-white p-3.5 shadow-2xs"
             >
               <Label htmlFor={q.id} className="text-slate-900">
                 {q.question}
@@ -129,7 +163,7 @@ export function ClarificationForm({
                 id={q.id}
                 value={typeof current === "string" ? current : ""}
                 onChange={(e) => onAnswerChange(q.id, q.field, e.target.value)}
-                className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                className="flex h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
               >
                 <option value="">Choose an approved option...</option>
                 {q.options.map((opt) => (

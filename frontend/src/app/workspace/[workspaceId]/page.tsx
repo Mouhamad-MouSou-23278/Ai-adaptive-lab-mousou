@@ -4,21 +4,44 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Moon, Save, ShieldCheck, Sun } from "lucide-react";
 import {
+  ArrowLeft,
+  Bot,
+  Database,
+  Lightbulb,
+  Moon,
+  Save,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Wrench,
+  X,
+} from "lucide-react";
+import {
+  aiAutoFix,
+  aiExplainSelection,
+  aiOptimizeSelection,
   createFile,
+  DBState,
   deleteFile,
   explainCompilerError,
   getWorkspace,
+  getWorkspaceDbState,
   getWorkspaceFiles,
+  ProposedEdit,
   renameFile,
+  resetWorkspaceDb,
+  SQLStatementResult,
   updateFile,
 } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
 import { Diagnostic, ExecutionSocketClient } from "@/lib/websocket";
 import { FileTree } from "@/components/workspace/FileTree";
-import { MonacoEditor } from "@/components/workspace/MonacoEditor";
+import { EditorSelectionInfo, MonacoEditor } from "@/components/workspace/MonacoEditor";
 import { ExecutionPanel } from "@/components/workspace/ExecutionPanel";
+import { ChatItem, WorkspaceAIChat } from "@/components/workspace/WorkspaceAIChat";
+import { DiffReviewModal, DiffReviewPayload } from "@/components/workspace/DiffReviewModal";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -36,8 +59,9 @@ export default function WorkspacePage() {
   const [saving, setSaving] = useState(false);
   const [editorTheme, setEditorTheme] = useState<"vs-dark" | "light">("vs-dark");
   const [jumpToLine, setJumpToLine] = useState<{ line: number; column: number } | null>(null);
+  const [selection, setSelection] = useState<EditorSelectionInfo | null>(null);
 
-  // Execution state
+  // Execution & DB state
   const [wsConnected, setWsConnected] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
   const [execStatus, setExecStatus] = useState("idle");
@@ -45,8 +69,32 @@ export default function WorkspacePage() {
   const [stderr, setStderr] = useState("");
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [exitCode, setExitCode] = useState<number | null>(null);
+  const [dbState, setDbState] = useState<DBState | null>(null);
+  const [sqlResults, setSqlResults] = useState<SQLStatementResult[]>([]);
+  const [sqlError, setSqlError] = useState<string | null>(null);
+  const [lastSqlDurationMs, setLastSqlDurationMs] = useState<number | null>(null);
+  const [lastSqlFilename, setLastSqlFilename] = useState<string | null>(null);
+  const [forcedPanelTab, setForcedPanelTab] = useState<
+    "stdout" | "stderr" | "diagnostics" | "database" | "status" | null
+  >(null);
+
+  // AI IDE state
+  const [showAiDrawer, setShowAiDrawer] = useState(true);
+  const [chatMessages, setChatMessages] = useState<ChatItem[]>([]);
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
+  const [selectionExplainCard, setSelectionExplainCard] = useState<{
+    filename: string;
+    text: string;
+    provider: string;
+  } | null>(null);
   const [explaining, setExplaining] = useState(false);
+  const [explainingSelection, setExplainingSelection] = useState(false);
+  const [optimizing, setOptimizing] = useState(false);
+  const [autoFixing, setAutoFixing] = useState(false);
+  const [pendingDiff, setPendingDiff] = useState<{
+    payload: DiffReviewPayload;
+    chatMsgId?: string;
+  } | null>(null);
 
   const wsClientRef = useRef<ExecutionSocketClient | null>(null);
 
@@ -67,6 +115,14 @@ export default function WorkspacePage() {
     queryFn: () => getWorkspaceFiles(workspaceId),
     enabled: !!token && !!workspaceId,
   });
+
+  const { data: initialDbState } = useQuery({
+    queryKey: ["workspace-db-state", workspaceId],
+    queryFn: () => getWorkspaceDbState(workspaceId),
+    enabled: !!token && !!workspaceId && !!workspace?.database_enabled,
+  });
+
+  const resolvedDbState = dbState ?? initialDbState ?? null;
 
   const preferredFile = files.find((f) => f.name === workspace?.start_file) || files[0];
   const resolvedActiveFile = activeFile ?? preferredFile?.name ?? null;
@@ -93,6 +149,16 @@ export default function WorkspacePage() {
       onStdout: (chunk) => setStdout((prev) => prev + chunk),
       onStderr: (chunk) => setStderr((prev) => prev + chunk),
       onDiagnostics: (diags) => setDiagnostics(diags),
+      onSqlResult: (ev) => {
+        setSqlResults(ev.results);
+        setSqlError(ev.error);
+        setLastSqlDurationMs(ev.total_duration_ms);
+        setLastSqlFilename(ev.filename);
+        setForcedPanelTab("database");
+      },
+      onDbState: (state) => {
+        setDbState(state);
+      },
       onStatus: (st) => setExecStatus(st),
       onExitCode: (code) => setExitCode(code),
       onTimeout: (msg) => {
@@ -126,6 +192,7 @@ export default function WorkspacePage() {
         return base.includes(found.name) ? base : [...base, found.name];
       });
       setEditorContent(found.content);
+      setSelection(null);
       setDirty(false);
     }
   };
@@ -176,12 +243,11 @@ export default function WorkspacePage() {
     }
   };
 
-  const handleRun = async () => {
+  const runTargetFile = async (targetFile: string) => {
     if (dirty && resolvedActiveFile) {
       await handleSave();
     }
-    const startFile = workspace?.start_file || resolvedActiveFile || "Main.java";
-    wsClientRef.current?.startExecution(startFile);
+    wsClientRef.current?.startExecution(targetFile);
   };
 
   const handleExplainDiagnostics = async () => {
@@ -197,27 +263,155 @@ export default function WorkspacePage() {
     }
   };
 
+  const handleExplainSelection = async () => {
+    if (!resolvedActiveFile) return;
+    if (dirty) await handleSave();
+    setExplainingSelection(true);
+    try {
+      const res = await aiExplainSelection(
+        workspaceId,
+        resolvedActiveFile,
+        selection?.text || resolvedContent
+      );
+      setSelectionExplainCard({
+        filename: resolvedActiveFile,
+        text: res.explanation,
+        provider: res.provider_used,
+      });
+    } finally {
+      setExplainingSelection(false);
+    }
+  };
+
+  const handleOptimizeSelection = async () => {
+    if (!resolvedActiveFile) return;
+    if (dirty) await handleSave();
+    setOptimizing(true);
+    try {
+      const res = await aiOptimizeSelection(
+        workspaceId,
+        resolvedActiveFile,
+        selection?.text || ""
+      );
+      setPendingDiff({
+        payload: {
+          title: "Security, Efficiency & Clean-Code Optimization",
+          targetFile: res.target_file,
+          explanation: res.summary,
+          improvements: res.improvements,
+          originalCode: res.original_code,
+          proposedCode: res.proposed_code,
+          providerUsed: res.provider_used,
+        },
+      });
+    } finally {
+      setOptimizing(false);
+    }
+  };
+
+  const handleAutoFix = async () => {
+    if (!resolvedActiveFile) return;
+    if (dirty) await handleSave();
+    setAutoFixing(true);
+    try {
+      const res = await aiAutoFix(workspaceId, {
+        active_file: resolvedActiveFile,
+        diagnostics,
+        terminal_stdout: stdout,
+        terminal_stderr: stderr,
+        sql_error: sqlError,
+      });
+      setPendingDiff({
+        payload: {
+          title: `Auto-Fix Mode: ${res.root_cause}`,
+          targetFile: res.target_file,
+          explanation: res.explanation || res.root_cause,
+          securityNotes: res.security_notes,
+          originalCode: res.original_code,
+          proposedCode: res.proposed_code,
+          providerUsed: res.provider_used,
+        },
+      });
+    } finally {
+      setAutoFixing(false);
+    }
+  };
+
+  const handleReviewProposedEdit = (chatMsgId: string, edit: ProposedEdit) => {
+    setPendingDiff({
+      chatMsgId,
+      payload: {
+        title: edit.action_label,
+        targetFile: edit.target_file,
+        explanation: edit.explanation || "Review proposed file update before saving.",
+        originalCode: edit.original_code,
+        proposedCode: edit.proposed_code,
+      },
+    });
+  };
+
+  const handleAcceptDiff = async (targetFile: string, newCode: string) => {
+    await updateFile(workspaceId, targetFile, newCode);
+    await queryClient.invalidateQueries({ queryKey: ["workspace-files", workspaceId] });
+    if (resolvedActiveFile === targetFile) {
+      setEditorContent(newCode);
+      setDirty(false);
+    }
+    if (pendingDiff?.chatMsgId) {
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === pendingDiff.chatMsgId ? { ...m, editDecision: "accepted" } : m
+        )
+      );
+    }
+    setPendingDiff(null);
+  };
+
+  const handleRejectDiff = () => {
+    if (pendingDiff?.chatMsgId) {
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === pendingDiff.chatMsgId ? { ...m, editDecision: "rejected" } : m
+        )
+      );
+    }
+    setPendingDiff(null);
+  };
+
+  const handleResetDb = async () => {
+    const res = await resetWorkspaceDb(workspaceId);
+    setDbState(res.state);
+    setSqlResults([]);
+    setSqlError(res.init_error);
+  };
+
   const totalBytes = files.reduce((sum, f) => sum + f.size_bytes, 0);
 
   return (
-    <div className="flex h-screen flex-col bg-[#F6F8FA]">
-      {/* Top Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
-        <div className="flex items-center gap-3">
+    <div className="flex h-screen flex-col bg-[#f4f6fb]">
+      {/* Top IDE Bar */}
+      <header className="flex h-13 shrink-0 items-center justify-between border-b border-indigo-100 bg-white px-4 shadow-2xs">
+        <div className="flex items-center gap-3 min-w-0">
           <Link href="/dashboard">
             <Button variant="outline" size="sm" className="gap-1.5">
               <ArrowLeft className="h-3.5 w-3.5" />
               Portal
             </Button>
           </Link>
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-slate-900">
+          <div className="flex items-center gap-2 truncate">
+            <span className="text-sm font-bold text-slate-900 truncate">
               {workspace
                 ? `${workspace.course_code}: ${workspace.course_name}`
-                : "Virtual Lab IDE"}
+                : "Virtual Lab Studio"}
             </span>
-            {workspace && <Badge variant="outline">{workspace.template_id}</Badge>}
-            <span className="hidden items-center gap-1 text-[11px] text-emerald-700 md:inline-flex">
+            {workspace && <Badge variant="indigo">{workspace.template_id}</Badge>}
+            {workspace?.database_enabled && (
+              <Badge variant="teal" className="hidden sm:inline-flex gap-1">
+                <Database className="h-3 w-3" />
+                PostgreSQL Live
+              </Badge>
+            )}
+            <span className="hidden items-center gap-1 text-[11px] font-medium text-emerald-700 lg:inline-flex">
               <ShieldCheck className="h-3.5 w-3.5" />
               Isolated Sandbox
             </span>
@@ -225,6 +419,27 @@ export default function WorkspacePage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ai"
+            onClick={handleAutoFix}
+            disabled={autoFixing || !resolvedActiveFile}
+            className="hidden md:inline-flex gap-1.5"
+          >
+            <Wrench className="h-3.5 w-3.5" />
+            {autoFixing ? "Auto-Fixing..." : "Auto-Fix Error"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={showAiDrawer ? "default" : "outline"}
+            onClick={() => setShowAiDrawer((v) => !v)}
+            className="gap-1.5"
+          >
+            <Bot className="h-3.5 w-3.5" />
+            AI Assistant
+          </Button>
           <Button
             size="sm"
             variant="ghost"
@@ -250,8 +465,9 @@ export default function WorkspacePage() {
         </div>
       </header>
 
-      {/* 3-pane IDE */}
+      {/* Main Multi-Pane Studio */}
       <div className="grid flex-1 grid-cols-12 overflow-hidden">
+        {/* Left Explorer */}
         <div className="col-span-2 overflow-hidden">
           <FileTree
             files={files}
@@ -259,31 +475,100 @@ export default function WorkspacePage() {
             startFile={workspace?.start_file || "Main.java"}
             maxFiles={workspace?.max_files || 30}
             totalBytes={totalBytes}
+            allowedExtensions={workspace?.allowed_extensions}
             onSelect={handleSelectFile}
             onCreate={handleCreateFile}
             onRename={handleRenameFile}
             onDelete={handleDeleteFile}
+            onQuickRunSql={(fname) => {
+              setForcedPanelTab("database");
+              runTargetFile(fname);
+            }}
           />
         </div>
 
-        <div className="col-span-6 flex flex-col overflow-hidden bg-slate-900">
+        {/* Center Code & Selection AI Bar */}
+        <div
+          className={`${
+            showAiDrawer ? "col-span-4" : "col-span-6"
+          } flex flex-col overflow-hidden bg-[#0b1120] transition-all`}
+        >
           {resolvedOpenTabs.length > 0 && (
-            <div className="flex items-center overflow-x-auto border-b border-slate-800 bg-slate-950 text-xs">
-              {resolvedOpenTabs.map((tabName) => (
-                <button
-                  key={tabName}
+            <div className="flex items-center justify-between overflow-x-auto border-b border-slate-800 bg-slate-950 text-xs">
+              <div className="flex items-center">
+                {resolvedOpenTabs.map((tabName) => (
+                  <button
+                    key={tabName}
+                    type="button"
+                    onClick={() => handleSelectFile(tabName)}
+                    className={`px-3 py-2 border-r border-slate-800 font-mono cursor-pointer ${
+                      tabName === resolvedActiveFile
+                        ? "bg-[#0b1120] text-white border-t-2 border-t-indigo-400"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {tabName}
+                    {tabName === resolvedActiveFile && dirty ? " •" : ""}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Selection & File AI Toolbar */}
+          {resolvedActiveFile && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-1.5 text-[11px]">
+              <span className="text-slate-400">
+                {selection
+                  ? `Selected L${selection.startLine}–L${selection.endLine} (${selection.text.length} chars)`
+                  : `Active: ${resolvedActiveFile} — select code for targeted AI actions`}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
                   type="button"
-                  onClick={() => handleSelectFile(tabName)}
-                  className={`px-3 py-2 border-r border-slate-800 font-mono ${
-                    tabName === resolvedActiveFile
-                      ? "bg-slate-900 text-white border-t-2 border-t-sky-400"
-                      : "text-slate-400 hover:text-slate-200"
-                  }`}
+                  size="sm"
+                  variant="outline"
+                  onClick={handleExplainSelection}
+                  disabled={explainingSelection}
+                  className="h-6 px-2 text-[11px] bg-slate-800 border-indigo-700/70 text-indigo-200 hover:bg-indigo-950 gap-1"
                 >
-                  {tabName}
-                  {tabName === resolvedActiveFile && dirty ? " •" : ""}
+                  <Lightbulb className="h-3 w-3 text-amber-400" />
+                  {explainingSelection ? "Explaining..." : selection ? "Explain Selection" : "Explain File"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleOptimizeSelection}
+                  disabled={optimizing}
+                  className="h-6 px-2 text-[11px] bg-slate-800 border-emerald-700/70 text-emerald-200 hover:bg-emerald-950 gap-1"
+                >
+                  <ShieldAlert className="h-3 w-3 text-emerald-400" />
+                  {optimizing ? "Optimizing..." : "Optimize (Security/Clean)"}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Inline Selection Explanation Card (dismissible) */}
+          {selectionExplainCard && (
+            <div className="border-b border-indigo-800/70 bg-indigo-950/90 px-3.5 py-2.5 text-xs text-slate-100 max-h-44 overflow-y-auto">
+              <div className="flex items-center justify-between mb-1">
+                <span className="flex items-center gap-1.5 font-semibold text-indigo-300">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Code Explanation ({selectionExplainCard.filename} · {selectionExplainCard.provider})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectionExplainCard(null)}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              ))}
+              </div>
+              <div className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-200">
+                {selectionExplainCard.text}
+              </div>
             </div>
           )}
 
@@ -297,6 +582,7 @@ export default function WorkspacePage() {
                   setDirty(true);
                 }}
                 onSave={handleSave}
+                onSelectionChange={setSelection}
                 jumpToLine={jumpToLine}
                 theme={editorTheme}
               />
@@ -308,7 +594,8 @@ export default function WorkspacePage() {
           </div>
         </div>
 
-        <div className="col-span-4 overflow-hidden">
+        {/* Execution + PostgreSQL DB Panel */}
+        <div className={`${showAiDrawer ? "col-span-3" : "col-span-4"} overflow-hidden`}>
           <ExecutionPanel
             wsConnected={wsConnected}
             isRunning={isRunning}
@@ -318,11 +605,26 @@ export default function WorkspacePage() {
             diagnostics={diagnostics}
             exitCode={exitCode}
             stdinRequired={workspace?.stdin_required ?? true}
+            startFile={workspace?.start_file || "Main.java"}
+            activeFile={resolvedActiveFile}
+            databaseEnabled={!!workspace?.database_enabled}
+            dbState={resolvedDbState}
+            sqlResults={sqlResults}
+            sqlError={sqlError}
+            lastSqlDurationMs={lastSqlDurationMs}
+            lastSqlFilename={lastSqlFilename}
             aiExplanation={aiExplanation}
             explaining={explaining}
-            onRun={handleRun}
+            autoFixing={autoFixing}
+            onRunStartFile={() => runTargetFile(workspace?.start_file || resolvedActiveFile || "Main.java")}
+            onRunActiveFile={() => resolvedActiveFile && runTargetFile(resolvedActiveFile)}
             onCancel={() => wsClientRef.current?.cancelExecution()}
             onSendStdin={(data) => wsClientRef.current?.sendStdin(data)}
+            onRunSql={(sqlText) =>
+              wsClientRef.current?.runSql(sqlText, resolvedActiveFile || "console.sql")
+            }
+            onRefreshDb={() => wsClientRef.current?.refreshDb()}
+            onResetDb={handleResetDb}
             onSelectDiagnostic={async (d) => {
               if (d.file && d.file !== resolvedActiveFile) {
                 await handleSelectFile(d.file);
@@ -332,9 +634,51 @@ export default function WorkspacePage() {
               }
             }}
             onExplainDiagnostics={handleExplainDiagnostics}
+            onAutoFix={handleAutoFix}
+            forcedTab={forcedPanelTab}
+            onTabChange={() => setForcedPanelTab(null)}
           />
         </div>
+
+        {/* Collapsible Right AI Chatbot Sidebar */}
+        {showAiDrawer && (
+          <div className="col-span-3 overflow-hidden">
+            <WorkspaceAIChat
+              workspaceId={workspaceId}
+              files={files}
+              activeFile={resolvedActiveFile}
+              selectionText={selection?.text ?? null}
+              selectionRange={
+                selection
+                  ? { startLine: selection.startLine, endLine: selection.endLine }
+                  : null
+              }
+              terminalStdout={stdout}
+              terminalStderr={stderr}
+              diagnostics={diagnostics}
+              sqlError={sqlError}
+              autoFixing={autoFixing}
+              onTriggerAutoFix={handleAutoFix}
+              onReviewProposedEdit={handleReviewProposedEdit}
+              onRejectInlineEdit={(chatId) =>
+                setChatMessages((prev) =>
+                  prev.map((m) => (m.id === chatId ? { ...m, editDecision: "rejected" } : m))
+                )
+              }
+              messages={chatMessages}
+              onMessagesChange={setChatMessages}
+            />
+          </div>
+        )}
       </div>
+
+      {/* Mandatory Human-in-the-Loop Diff Modal (Accept / Reject) */}
+      <DiffReviewModal
+        review={pendingDiff?.payload ?? null}
+        theme={editorTheme}
+        onAccept={handleAcceptDiff}
+        onReject={handleRejectDiff}
+      />
     </div>
   );
 }

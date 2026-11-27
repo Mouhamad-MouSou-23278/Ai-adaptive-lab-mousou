@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import BigInteger, Column, DateTime, ForeignKey, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -16,6 +16,10 @@ class Workspace(Base):
     lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id", ondelete="CASCADE"), nullable=False)
     files_path = Column(String, nullable=False)  # host path where student files are stored
     total_size_bytes = Column(BigInteger, default=0)
+    db_name = Column(String, nullable=True)
+    db_user = Column(String, nullable=True)
+    db_password = Column(String, nullable=True)
+    db_initialized = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
 

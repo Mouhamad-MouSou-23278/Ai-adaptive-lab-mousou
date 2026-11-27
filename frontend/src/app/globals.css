@@ -1,12 +1,48 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc;
+  --background: #f4f6fb;
   --foreground: #0f172a;
+  --brand-indigo: #4f46e5;
+  --brand-violet: #7c3aed;
+  --brand-teal: #0891b2;
+  --brand-emerald: #059669;
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
-  font-family: Inter, system-ui, -apple-system, sans-serif;
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.academic-hero-bg {
+  background-color: #f4f6fb;
+  background-image:
+    radial-gradient(at 15% 10%, rgba(79, 70, 229, 0.12) 0px, transparent 48%),
+    radial-gradient(at 85% 15%, rgba(8, 145, 178, 0.12) 0px, transparent 46%),
+    radial-gradient(at 50% 90%, rgba(124, 58, 237, 0.08) 0px, transparent 50%);
+}
+
+.academic-dots {
+  background-image: radial-gradient(rgba(79, 70, 229, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Crisp custom scrollbars for IDE panes */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
 }

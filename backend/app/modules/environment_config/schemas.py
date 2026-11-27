@@ -16,6 +16,9 @@ class LabConfigRequest(BaseModel):
     persistent_workspace: bool = True
     dependencies: List[str] = Field(default_factory=list)
     network_access: bool = False
+    database_enabled: bool = False
+    database_engine: Optional[Literal["postgresql"]] = None
+    init_sql: Optional[str] = Field(default=None, max_length=10000)
 
 
 class CourseSpec(BaseModel):
@@ -31,14 +34,17 @@ class LabSpecBody(BaseModel):
     start_file: str
     stdin_required: bool
     persistent_workspace: bool
+    database_enabled: bool = False
+    database_engine: Optional[str] = None
 
 
 class ClarificationQuestion(BaseModel):
     id: str
     field: str
     question: str
-    type: Literal["select", "radio", "checkbox", "boolean"]
+    type: Literal["select", "radio", "checkbox", "boolean", "text"]
     options: List[str] = Field(default_factory=list)
+    placeholder: Optional[str] = None
 
 
 class LabEnvironmentSpec(BaseModel):

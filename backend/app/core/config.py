@@ -4,8 +4,18 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    # Database
+    # Platform Metadata Database
     DATABASE_URL: str = "postgresql+asyncpg://labuser:labpassword@localhost:5433/labdb"
+
+    # Dedicated Isolated Sandbox PostgreSQL Server (separate from platform DB)
+    SANDBOX_DB_ADMIN_DSN: str = (
+        "postgresql://sandbox_admin:sandbox_admin_secret_change_me@127.0.0.1:5434/postgres"
+    )
+    SANDBOX_DB_CONTAINER_HOST: str = "labsandboxdb"
+    SANDBOX_DB_CONTAINER_PORT: int = 5432
+    SANDBOX_DB_NETWORK: str = "lab_sandbox_internal"
+    SQL_MAX_ROWS: int = 200
+    SQL_STATEMENT_TIMEOUT_MS: int = 10000
 
     # JWT
     SECRET_KEY: str = "change-me-to-a-long-random-string-at-least-32-chars"

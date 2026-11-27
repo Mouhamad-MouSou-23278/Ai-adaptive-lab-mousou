@@ -2,7 +2,10 @@
 DockerRunner: runs student code inside an ephemeral, locked-down container with:
 - Zero host mounts (student files streamed via tar/base64 into /tmp/work)
 - Non-root user (uid=1000, gid=1000)
-- No network (network_mode="none")
+- Network isolation:
+  * network_mode="none" for standard code labs (no network stack at all)
+  * network_mode=SANDBOX_DB_NETWORK (internal=true Docker bridge with NO internet)
+    strictly when template security policy explicitly permits sandbox database access
 - Read-only rootfs except bounded tmpfs /tmp
 - All capabilities dropped, no-new-privileges, default seccomp
 - Memory, CPU, PID, time, and output byte limits
@@ -18,6 +21,7 @@ import docker
 import docker.errors
 from docker.models.containers import Container
 
+from app.core.config import settings
 from app.modules.execution.output_limiter import OutputLimiter
 from app.modules.execution.process_manager import (
     TAR_UNPACK_SH,
@@ -73,6 +77,7 @@ class DockerRunner:
         output_callback: OutputCallback,
         cancel_event: asyncio.Event,
         runtime_version: Optional[str] = None,
+        db_env: Optional[Dict[str, str]] = None,
     ) -> tuple[str, Optional[int]]:
         template = registry.get_template(template_id)
         if template is None:
@@ -109,6 +114,12 @@ class DockerRunner:
         payload_bytes = build_workspace_tar_b64(workspace_path)
         limiter = OutputLimiter(max_bytes=limits.max_output_bytes)
 
+        # Enforce zero internet network policy:
+        # Only connect to internal-only DB Docker bridge when template allows sandbox DB AND credentials were provisioned.
+        use_internal_db_net = bool(security.allow_internal_db and db_env)
+        network_mode = settings.SANDBOX_DB_NETWORK if use_internal_db_net else "none"
+        container_env = dict(db_env or {}) if use_internal_db_net else {}
+
         container: Optional[Container] = None
         attach_sock = None
         loop = asyncio.get_running_loop()
@@ -121,7 +132,8 @@ class DockerRunner:
                 c = client.containers.create(
                     image=template.docker_image,
                     command=full_cmd,
-                    network_mode="none",
+                    environment=container_env or None,
+                    network_mode=network_mode,
                     mem_limit=mem_limit,
                     memswap_limit=mem_limit,
                     pids_limit=limits.pids_limit,

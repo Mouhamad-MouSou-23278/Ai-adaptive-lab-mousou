@@ -16,6 +16,28 @@ services:
       timeout: 5s
       retries: 5
 
+  sandbox_postgres:
+    image: postgres:16-alpine
+    container_name: labsandboxdb
+    environment:
+      POSTGRES_USER: sandbox_admin
+      POSTGRES_PASSWORD: sandbox_admin_secret_change_me
+      POSTGRES_DB: postgres
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - sandbox_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sandbox_admin -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - default
+      - lab_sandbox_internal
+
   redis:
     image: redis:7-alpine
     container_name: labcache
@@ -27,5 +49,12 @@ services:
       timeout: 5s
       retries: 5
 
+networks:
+  lab_sandbox_internal:
+    name: lab_sandbox_internal
+    driver: bridge
+    internal: true
+
 volumes:
   postgres_data:
+  sandbox_postgres_data:

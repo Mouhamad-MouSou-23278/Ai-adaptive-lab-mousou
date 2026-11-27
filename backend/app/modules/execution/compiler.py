@@ -78,7 +78,8 @@ class CompilerService:
                 ],
             )
 
-        if template.build_command is None:
+        # Skip compilation step for interpreted languages or pure SQL scripts
+        if template.build_command is None or start_file.lower().endswith(".sql"):
             return CompileResult(success=True)
 
         client = self._get_client()

@@ -1,5 +1,4 @@
 import re
-from pathlib import Path
 from typing import Any, Dict, List
 
 import jsonschema
@@ -29,6 +28,14 @@ _FORBIDDEN_SUBSTRINGS: List[str] = [
 # Dockerfile / shell directive regexes
 _FORBIDDEN_DIRECTIVE_RE = re.compile(
     r"(\bFROM\s+\S+|\bRUN\s+|\bCMD\s+|\bENTRYPOINT\s+|\bCOPY\s+|\bADD\s+|/var/run/docker)",
+    re.IGNORECASE,
+)
+
+# Forbidden SQL server escape attempts in init_sql
+_FORBIDDEN_SQL_RE = re.compile(
+    r"(pg_read_server_files|pg_write_server_files|pg_execute_server_program|"
+    r"copy\s+.*\s+from\s+program|copy\s+.*\s+to\s+program|"
+    r"alter\s+system|create\s+role.*\bsuperuser\b|docker\.sock|dockerfile)",
     re.IGNORECASE,
 )
 
@@ -82,6 +89,9 @@ _LAB_CONFIG_JSONSCHEMA: Dict[str, Any] = {
             "maxItems": 20,
         },
         "network_access": {"type": "boolean"},
+        "database_enabled": {"type": "boolean"},
+        "database_engine": {"type": ["string", "null"], "enum": ["postgresql", None]},
+        "init_sql": {"type": ["string", "null"], "maxLength": 10000},
     },
 }
 
@@ -99,6 +109,11 @@ def _check_injection(data: Dict[str, Any]) -> List[str]:
     for key, value in data.items():
         if key.lower() in _FORBIDDEN_KEYS:
             errors.append(f"Forbidden key '{key}' is not permitted.")
+            continue
+        if key == "init_sql" and isinstance(value, str):
+            if _FORBIDDEN_SQL_RE.search(value):
+                errors.append("Field 'init_sql' contains privileged or forbidden SQL operations.")
+            continue
         if isinstance(value, str):
             found = _contains_forbidden(value)
             if found:
@@ -139,11 +154,11 @@ def validate_lab_config(data: Dict[str, Any]) -> ValidationResult:
     if not isinstance(data, dict):
         return ValidationResult(status="rejected", errors=["Configuration payload must be a JSON object."])
 
-    # 1. Forbidden keys + Injection check first (for clear error messages)
+    # 1. Forbidden keys + Injection check first
     injection_errors = _check_injection(data)
     errors.extend(injection_errors)
 
-    # 2. JSON Schema validation (rejects unknown fields & invalid types)
+    # 2. JSON Schema validation
     validator = jsonschema.Draft7Validator(_LAB_CONFIG_JSONSCHEMA)
     schema_errors = sorted(validator.iter_errors(data), key=lambda e: list(e.path))
     for err in schema_errors:
@@ -196,7 +211,7 @@ def validate_lab_config(data: Dict[str, Any]) -> ValidationResult:
                 f"Dependency '{dep}' is not in the allowed list for template '{template_id}'."
             )
 
-    # 8. Start file validation (safe filename + required extension)
+    # 8. Start file validation
     start_file: str = data.get("start_file", "")
     errors.extend(_validate_file_path(start_file))
     req_ext = template.start_file_rules.required_extension
@@ -205,15 +220,33 @@ def validate_lab_config(data: Dict[str, Any]) -> ValidationResult:
             f"start_file '{start_file}' must have extension '{req_ext}' for template '{template_id}'."
         )
 
-    # 9. Security policy enforcement (no network allowed in sandbox)
+    # 9. Database capability consistency
+    req_db_enabled = bool(data.get("database_enabled", template.database_engine is not None))
+    req_db_engine = data.get("database_engine") or (
+        template.database_engine if req_db_enabled else None
+    )
+    if req_db_enabled and template.database_engine is None:
+        errors.append(
+            f"Template '{template_id}' does not support a sandbox database. "
+            "Choose a database-enabled template such as 'java-postgres-v1', 'sql-postgres-v1', or 'python-postgres-v1'."
+        )
+    elif req_db_engine and template.database_engine and req_db_engine != template.database_engine:
+        errors.append(
+            f"database_engine '{req_db_engine}' does not match template engine '{template.database_engine}'."
+        )
+
+    # 10. Security policy enforcement (external internet access blocked)
     if data.get("network_access", False):
         warnings.append(
             "network_access=true is not supported in sandboxed execution. "
-            "It is forced to false at runtime."
+            "External internet egress is forced to false at runtime."
         )
 
     if errors:
         return ValidationResult(status="rejected", errors=errors, warnings=warnings)
+
+    effective_db_enabled = bool(template.database_engine and req_db_enabled)
+    effective_db_engine = template.database_engine if effective_db_enabled else None
 
     spec = LabEnvironmentSpec(
         course=CourseSpec(name=data["course_name"], code=data["course_code"]),
@@ -225,6 +258,8 @@ def validate_lab_config(data: Dict[str, Any]) -> ValidationResult:
             start_file=start_file,
             stdin_required=bool(data.get("stdin_required", False)),
             persistent_workspace=bool(data.get("persistent_workspace", True)),
+            database_enabled=effective_db_enabled,
+            database_engine=effective_db_engine,
         ),
         dependencies=requested_deps,
         network_access=False,

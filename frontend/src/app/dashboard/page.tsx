@@ -4,7 +4,17 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Code2, FolderGit2, Play, Plus, Trash2 } from "lucide-react";
+import {
+  Archive,
+  Code2,
+  Database,
+  FolderGit2,
+  Play,
+  Plus,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+} from "lucide-react";
 import { createWorkspace, deleteLab, getLabs, getWorkspaces, LabOut, updateLab } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
 import { AppShell } from "@/components/layout/AppShell";
@@ -58,22 +68,63 @@ export default function DashboardPage() {
   };
 
   if (loading || !user) {
-    return <div className="p-8 text-sm text-slate-500">Loading workspace console...</div>;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f4f6fb] text-sm text-slate-600">
+        Loading workspace console...
+      </div>
+    );
   }
 
   const isInstructor = user.role === "instructor" || user.role === "admin";
+  const dbLabsCount = labs.filter((l) => l.database_enabled).length;
+  const activeCount = labs.filter((l) => l.status === "active").length;
 
   return (
     <AppShell
       title={isInstructor ? "Instructor Labs Console" : "Student Virtual Labs Portal"}
       subtitle={
         isInstructor
-          ? "Configure isolated lab environments from fixed security-hardened templates."
-          : "Select an active course lab to launch your isolated coding sandbox."
+          ? "Design isolated code & PostgreSQL lab environments from database-backed fixed templates."
+          : "Launch any active course lab to code, run SQL queries live, and use AI debugging."
       }
     >
       <div className="space-y-6">
-        <Card>
+        {/* Vibrant Academic Metric Strip */}
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <div className="rounded-xl border border-indigo-100 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Available Labs</span>
+              <Terminal className="h-4 w-4 text-indigo-600" />
+            </div>
+            <div className="mt-2 text-2xl font-bold text-slate-900">{activeCount}</div>
+          </div>
+
+          <div className="rounded-xl border border-cyan-100 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">PostgreSQL DB Labs</span>
+              <Database className="h-4 w-4 text-cyan-600" />
+            </div>
+            <div className="mt-2 text-2xl font-bold text-cyan-700">{dbLabsCount}</div>
+          </div>
+
+          <div className="rounded-xl border border-violet-100 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">My Workspaces</span>
+              <FolderGit2 className="h-4 w-4 text-violet-600" />
+            </div>
+            <div className="mt-2 text-2xl font-bold text-violet-700">{workspaces.length}</div>
+          </div>
+
+          <div className="rounded-xl border border-emerald-100 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-500">Sandbox Security</span>
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+            </div>
+            <div className="mt-2 text-sm font-semibold text-emerald-700">Strict Per-Student</div>
+          </div>
+        </div>
+
+        <Card className="border-indigo-100/80">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>{isInstructor ? "Provisioned Labs" : "Available Virtual Labs"}</CardTitle>
             {isInstructor && (
@@ -89,9 +140,9 @@ export default function DashboardPage() {
             {labsLoading ? (
               <p className="text-sm text-slate-500">Loading labs...</p>
             ) : labs.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center">
-                <Code2 className="mx-auto h-8 w-8 text-slate-400" />
-                <p className="mt-2 text-sm font-medium text-slate-700">
+              <div className="rounded-xl border border-dashed border-indigo-200 bg-indigo-50/30 p-10 text-center">
+                <Code2 className="mx-auto h-9 w-9 text-indigo-400" />
+                <p className="mt-2 text-sm font-semibold text-slate-800">
                   {isInstructor
                     ? "No virtual labs provisioned yet."
                     : "No active virtual labs available yet."}
@@ -109,15 +160,22 @@ export default function DashboardPage() {
                 {labs.map((lab) => (
                   <div
                     key={lab.id}
-                    className="flex flex-col justify-between rounded-lg border border-slate-200 bg-white p-4 shadow-sm"
+                    className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-white p-5 shadow-xs hover:border-indigo-300 hover:shadow-md transition-all"
                   >
+                    <div
+                      className={`absolute inset-x-0 top-0 h-1 ${
+                        lab.database_enabled
+                          ? "bg-gradient-to-r from-cyan-500 via-teal-500 to-indigo-500"
+                          : "bg-gradient-to-r from-indigo-500 to-violet-500"
+                      }`}
+                    />
                     <div>
-                      <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start justify-between gap-2 pt-1">
                         <div>
-                          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                          <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
                             {lab.course_code}
                           </span>
-                          <h4 className="text-base font-semibold text-slate-900">
+                          <h4 className="text-base font-bold text-slate-900">
                             {lab.course_name}
                           </h4>
                         </div>
@@ -127,16 +185,22 @@ export default function DashboardPage() {
                       </div>
 
                       <div className="mt-3 flex flex-wrap gap-1.5">
-                        <Badge variant="outline">{lab.template_id}</Badge>
+                        <Badge variant="indigo">{lab.template_id}</Badge>
                         <Badge variant="outline">
                           {lab.language} {lab.runtime_version}
                         </Badge>
                         <Badge variant="outline">{lab.project_structure}</Badge>
+                        {lab.database_enabled && (
+                          <Badge variant="teal" className="gap-1">
+                            <Database className="h-3 w-3" />
+                            PostgreSQL 16
+                          </Badge>
+                        )}
                         {lab.stdin_required && <Badge variant="warning">Interactive stdin</Badge>}
                       </div>
 
-                      <p className="mt-2.5 text-xs text-slate-500">
-                        Entry file: <code>{lab.start_file}</code> · Persistence:{" "}
+                      <p className="mt-3 text-xs text-slate-500">
+                        Entry: <code className="text-slate-700">{lab.start_file}</code> · Persistence:{" "}
                         {lab.persistent_workspace ? "Enabled" : "Ephemeral"}
                       </p>
                     </div>
@@ -144,13 +208,17 @@ export default function DashboardPage() {
                     <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
                       <Button
                         size="sm"
-                        variant="success"
+                        variant={lab.database_enabled ? "teal" : "success"}
                         onClick={() => handleLaunchLab(lab.id)}
                         disabled={launchingId === lab.id}
                         className="gap-1.5"
                       >
                         <Play className="h-3.5 w-3.5" />
-                        {launchingId === lab.id ? "Starting..." : isInstructor ? "Test IDE" : "Launch Virtual Lab"}
+                        {launchingId === lab.id
+                          ? "Provisioning Sandbox..."
+                          : isInstructor
+                          ? "Open Sandbox IDE"
+                          : "Launch Virtual Lab"}
                       </Button>
 
                       {isInstructor && (
@@ -159,7 +227,6 @@ export default function DashboardPage() {
                             size="sm"
                             variant="outline"
                             onClick={() => handleToggleStatus(lab)}
-                            title={lab.status === "active" ? "Archive lab" : "Activate lab"}
                             className="gap-1"
                           >
                             <Archive className="h-3.5 w-3.5" />
@@ -170,7 +237,7 @@ export default function DashboardPage() {
                             variant="ghost"
                             onClick={() => handleDeleteLab(lab.id)}
                             title="Delete lab"
-                            className="text-red-600 hover:bg-red-50"
+                            className="text-rose-600 hover:bg-rose-50"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </Button>
@@ -185,25 +252,31 @@ export default function DashboardPage() {
         </Card>
 
         {workspaces.length > 0 && (
-          <Card>
+          <Card className="border-cyan-100/80">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <FolderGit2 className="h-4 w-4 text-slate-700" />
+                <FolderGit2 className="h-4 w-4 text-indigo-600" />
                 My Saved Workspaces
               </CardTitle>
             </CardHeader>
             <CardContent className="divide-y divide-slate-100">
               {workspaces.map((ws) => (
-                <div key={ws.id} className="flex items-center justify-between py-3">
+                <div key={ws.id} className="flex items-center justify-between py-3.5">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-sm text-slate-900">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-sm text-slate-900">
                         {ws.course_code}: {ws.course_name}
                       </span>
-                      <Badge variant="outline">{ws.template_id}</Badge>
+                      <Badge variant="indigo">{ws.template_id}</Badge>
+                      {ws.database_enabled && (
+                        <Badge variant="teal" className="gap-1">
+                          <Database className="h-3 w-3" />
+                          DB: {ws.db_name || "isolated"}
+                        </Badge>
+                      )}
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5">
-                      Entry: {ws.start_file} · {(ws.total_size_bytes / 1024).toFixed(1)} KB stored
+                    <div className="text-xs text-slate-500 mt-1">
+                      Entry: <code>{ws.start_file}</code> · {(ws.total_size_bytes / 1024).toFixed(1)} KB stored
                     </div>
                   </div>
                   <Link href={`/workspace/${ws.id}`}>
