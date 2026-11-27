@@ -1,25 +1,131 @@
 @import "tailwindcss";
 
-:root {
+:root,
+html[data-theme="academic-indigo"] {
   --background: #f4f6fb;
   --foreground: #0f172a;
+  --surface: #ffffff;
+  --surface-muted: #f8fafc;
+  --border-subtle: #e0e7ff;
   --brand-indigo: #4f46e5;
   --brand-violet: #7c3aed;
   --brand-teal: #0891b2;
   --brand-emerald: #059669;
+  --hero-glow-1: rgba(79, 70, 229, 0.12);
+  --hero-glow-2: rgba(8, 145, 178, 0.12);
+}
+
+html[data-theme="dark-obsidian"] {
+  --background: #0b1120;
+  --foreground: #e2e8f0;
+  --surface: #111827;
+  --surface-muted: #1e293b;
+  --border-subtle: #1f2937;
+  --brand-indigo: #6366f1;
+  --brand-violet: #8b5cf6;
+  --brand-teal: #06b6d4;
+  --brand-emerald: #10b981;
+  --hero-glow-1: rgba(99, 102, 241, 0.18);
+  --hero-glow-2: rgba(6, 182, 212, 0.15);
+  color-scheme: dark;
+}
+
+html[data-theme="emerald-lablight"] {
+  --background: #effcf6;
+  --foreground: #064e3b;
+  --surface: #ffffff;
+  --surface-muted: #ecfdf5;
+  --border-subtle: #a7f3d0;
+  --brand-indigo: #059669;
+  --brand-violet: #0d9488;
+  --brand-teal: #0891b2;
+  --brand-emerald: #047857;
+  --hero-glow-1: rgba(5, 150, 105, 0.14);
+  --hero-glow-2: rgba(8, 145, 178, 0.12);
+}
+
+html[data-theme="warm-paper"] {
+  --background: #fbf8f3;
+  --foreground: #292524;
+  --surface: #fffdf9;
+  --surface-muted: #f5efe6;
+  --border-subtle: #e7dfd3;
+  --brand-indigo: #b45309;
+  --brand-violet: #4338ca;
+  --brand-teal: #0f766e;
+  --brand-emerald: #15803d;
+  --hero-glow-1: rgba(180, 83, 9, 0.10);
+  --hero-glow-2: rgba(67, 56, 202, 0.09);
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.themed-canvas {
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+.themed-surface {
+  background-color: var(--surface);
+  border-color: var(--border-subtle);
+}
+
+/* Automatic clean surface elevation for Obsidian dark theme across shared utility cards */
+html[data-theme="dark-obsidian"] .bg-white,
+html[data-theme="dark-obsidian"] .bg-\[\#f4f6fb\],
+html[data-theme="dark-obsidian"] .bg-\[\#F6F8FA\] {
+  background-color: var(--surface) !important;
+  color: var(--foreground);
+}
+
+html[data-theme="dark-obsidian"] .bg-slate-50,
+html[data-theme="dark-obsidian"] .bg-slate-50\/70,
+html[data-theme="dark-obsidian"] .bg-indigo-50\/30,
+html[data-theme="dark-obsidian"] .bg-indigo-50\/40 {
+  background-color: var(--surface-muted) !important;
+}
+
+html[data-theme="dark-obsidian"] .text-slate-900,
+html[data-theme="dark-obsidian"] .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="dark-obsidian"] .text-slate-700,
+html[data-theme="dark-obsidian"] .text-slate-600 {
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark-obsidian"] .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+html[data-theme="dark-obsidian"] .border-slate-200,
+html[data-theme="dark-obsidian"] .border-slate-200\/80,
+html[data-theme="dark-obsidian"] .border-slate-300,
+html[data-theme="dark-obsidian"] .border-slate-100,
+html[data-theme="dark-obsidian"] .border-indigo-100,
+html[data-theme="dark-obsidian"] .border-indigo-100\/80 {
+  border-color: #1e293b !important;
+}
+
+html[data-theme="dark-obsidian"] input,
+html[data-theme="dark-obsidian"] textarea,
+html[data-theme="dark-obsidian"] select {
+  background-color: #0f172a !important;
+  color: #f1f5f9 !important;
+  border-color: #334155 !important;
 }
 
 .academic-hero-bg {
-  background-color: #f4f6fb;
+  background-color: var(--background);
   background-image:
-    radial-gradient(at 15% 10%, rgba(79, 70, 229, 0.12) 0px, transparent 48%),
-    radial-gradient(at 85% 15%, rgba(8, 145, 178, 0.12) 0px, transparent 46%),
+    radial-gradient(at 15% 10%, var(--hero-glow-1) 0px, transparent 48%),
+    radial-gradient(at 85% 15%, var(--hero-glow-2) 0px, transparent 46%),
     radial-gradient(at 50% 90%, rgba(124, 58, 237, 0.08) 0px, transparent 50%);
 }
 

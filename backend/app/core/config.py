@@ -30,16 +30,27 @@ class Settings(BaseSettings):
     MAX_MEMORY_MB: int = 256
     MAX_PIDS: int = 50
 
-    # LLM
+    # Multi-Provider LLM Chain & Circuit Breaker Settings
     LLM_PROVIDER: str = "gemini"
+    LLM_FALLBACK_ORDER: str = "gemini,groq,openai,ollama"
+    LLM_COOLDOWN_SECONDS: int = 30
+    LLM_FAILURE_THRESHOLD: int = 2
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.5-flash"
     GROQ_API_KEY: str = ""
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
     OPENAI_API_KEY: str = ""
+    OPENAI_BASE_URL: str = "https://api.openai.com/v1"
     OPENAI_MODEL: str = "gpt-4o-mini"
-    LLM_MAX_REQUESTS_PER_MINUTE: int = 15
+    OLLAMA_ENABLED: bool = False
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "llama3.2"
+    LLM_MAX_REQUESTS_PER_MINUTE: int = 25
     LLM_REQUEST_TIMEOUT_SECONDS: int = 30
+
+    # Feature Flags & ML Pipeline Artifact
+    ENABLE_ML_RECOMMENDATIONS: bool = True
+    ML_MODEL_PATH: str = "./ml/artifacts/adaptive_model.joblib"
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"

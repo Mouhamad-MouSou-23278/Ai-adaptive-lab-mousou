@@ -3,8 +3,9 @@ import { Providers } from "@/components/providers";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LabCloud — Virtual Coding Labs",
-  description: "Isolated cloud coding environments for academic courses",
+  title: "LabCloud Studio — Virtual Coding Labs & Adaptive Learning",
+  description:
+    "Isolated cloud coding & PostgreSQL environments with BKT/ML adaptive learning",
 };
 
 export default function RootLayout({
@@ -13,8 +14,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-[#F6F8FA] text-slate-900 antialiased">
+    <html lang="en" data-theme="academic-indigo" suppressHydrationWarning>
+      <body className="min-h-screen themed-canvas antialiased">
         <Providers>{children}</Providers>
       </body>
     </html>

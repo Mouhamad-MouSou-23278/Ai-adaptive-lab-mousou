@@ -478,3 +478,206 @@ export async function aiChat(
   const res = await api.post<AIChatResponse>(`/workspaces/${workspaceId}/ai/chat`, payload);
   return res.data;
 }
+
+
+// ── Adaptive Learning System API Client ────────────────────────────────────────
+
+export * from "./adaptiveTypes";
+
+import type {
+  AdaptiveRecommendation,
+  BlueprintCreatePayload,
+  CourseBlueprint,
+  DiagnosticAssessment,
+  DiagnosticSubmitResult,
+  InstructorDashboardData,
+  LearnerKCState,
+  LearnerProfile,
+  LessonContentTemplate,
+  LessonOut,
+  TutorAskResponse,
+} from "./adaptiveTypes";
+
+export async function getCourses(): Promise<CourseBlueprint[]> {
+  const res = await api.get<CourseBlueprint[]>("/courses/");
+  return res.data;
+}
+
+export async function getCourse(courseId: string): Promise<CourseBlueprint> {
+  const res = await api.get<CourseBlueprint>(`/courses/${courseId}`);
+  return res.data;
+}
+
+export async function createCourseBlueprint(
+  payload: BlueprintCreatePayload
+): Promise<CourseBlueprint> {
+  const res = await api.post<CourseBlueprint>("/courses/", payload);
+  return res.data;
+}
+
+export async function proposeCourseBlueprint(payload: {
+  description: string;
+  language: "java" | "python" | "cpp" | "javascript" | "sql";
+  course_code?: string;
+}): Promise<{ proposal: BlueprintCreatePayload; provider_used: string }> {
+  const res = await api.post<{ proposal: BlueprintCreatePayload; provider_used: string }>(
+    "/courses/propose",
+    payload
+  );
+  return res.data;
+}
+
+export async function mapLabToKcs(
+  labId: string,
+  kcIds: string[]
+): Promise<{ mapped: Array<{ lab_id: string; kc_id: string }> }> {
+  const res = await api.post<{ mapped: Array<{ lab_id: string; kc_id: string }> }>(
+    `/labs/${labId}/kc-mapping`,
+    { kc_ids: kcIds }
+  );
+  return res.data;
+}
+
+export async function getCourseLessons(courseId: string): Promise<LessonOut[]> {
+  const res = await api.get<LessonOut[]>(`/courses/${courseId}/lessons`);
+  return res.data;
+}
+
+export async function getCourseLesson(courseId: string, lessonId: string): Promise<LessonOut> {
+  const res = await api.get<LessonOut>(`/courses/${courseId}/lessons/${lessonId}`);
+  return res.data;
+}
+
+export async function generateOrCreateLesson(
+  courseId: string,
+  payload: {
+    course_id: string;
+    kc_id: string;
+    title: string;
+    include_sql?: boolean;
+    manual_content?: LessonContentTemplate | null;
+  }
+): Promise<LessonOut> {
+  const res = await api.post<LessonOut>(`/courses/${courseId}/lessons/generate`, payload);
+  return res.data;
+}
+
+export async function approveLessonVersion(
+  courseId: string,
+  lessonId: string,
+  versionId: string
+): Promise<LessonOut> {
+  const res = await api.post<LessonOut>(
+    `/courses/${courseId}/lessons/${lessonId}/versions/${versionId}/approve`
+  );
+  return res.data;
+}
+
+export async function getLearnerProfile(): Promise<LearnerProfile> {
+  const res = await api.get<LearnerProfile>("/learners/me/profile");
+  return res.data;
+}
+
+export async function updateLearnerProfile(
+  payload: Omit<LearnerProfile, "id" | "user_id">
+): Promise<LearnerProfile> {
+  const res = await api.put<LearnerProfile>("/learners/me/profile", payload);
+  return res.data;
+}
+
+export async function joinCourse(courseId: string): Promise<{ message: string; course_id: string; kc_count: number }> {
+  const res = await api.post<{ message: string; course_id: string; kc_count: number }>(
+    `/learners/me/courses/${courseId}/join`
+  );
+  return res.data;
+}
+
+export async function getCourseState(courseId: string): Promise<{
+  course_id: string;
+  student_id: string;
+  kc_states: LearnerKCState[];
+}> {
+  const res = await api.get<{
+    course_id: string;
+    student_id: string;
+    kc_states: LearnerKCState[];
+  }>(`/learners/me/courses/${courseId}/state`);
+  return res.data;
+}
+
+export async function getCourseDiagnostic(courseId: string): Promise<DiagnosticAssessment> {
+  const res = await api.get<DiagnosticAssessment>(`/courses/${courseId}/diagnostic`);
+  return res.data;
+}
+
+export async function submitAssessment(
+  assessmentId: string,
+  answers: Array<{ item_id: string; response: string }>
+): Promise<DiagnosticSubmitResult> {
+  const res = await api.post<DiagnosticSubmitResult>(`/assessments/${assessmentId}/submit`, {
+    answers,
+  });
+  return res.data;
+}
+
+export async function recordLearningEvent(payload: {
+  verb: string;
+  object_type: string;
+  object_id: string;
+  course_id?: string;
+  kc_id?: string;
+  workspace_id?: string;
+  result_success?: boolean;
+  result_score?: number;
+  error_category?: string;
+}): Promise<{ id: string; occurred_at: string }> {
+  const res = await api.post<{ id: string; occurred_at: string }>("/events/", payload);
+  return res.data;
+}
+
+export async function getAdaptiveRecommendation(courseId: string): Promise<AdaptiveRecommendation> {
+  const res = await api.get<AdaptiveRecommendation>(`/courses/${courseId}/recommendation`);
+  return res.data;
+}
+
+export async function askPersonalTutor(payload: {
+  course_id?: string;
+  kc_id?: string;
+  lesson_id?: string;
+  mode: "hint" | "explain" | "alternative_explanation" | "debugging" | "reassess_check";
+  question: string;
+  code_snippet?: string;
+  recent_error?: string;
+}): Promise<TutorAskResponse> {
+  const res = await api.post<TutorAskResponse>("/assistant/ask", payload);
+  return res.data;
+}
+
+export async function getInstructorDashboard(courseId: string): Promise<InstructorDashboardData> {
+  const res = await api.get<InstructorDashboardData>(`/instructor/courses/${courseId}/dashboard`);
+  return res.data;
+}
+
+export async function applyTeacherOverride(
+  courseId: string,
+  payload: {
+    student_id: string;
+    kc_id: string;
+    forced_action?: string;
+    forced_mastery_status?: string;
+    locked?: boolean;
+    reason: string;
+    require_reassessment?: boolean;
+  }
+): Promise<{ override_id: string; updated_recommendation: AdaptiveRecommendation }> {
+  const res = await api.post<{ override_id: string; updated_recommendation: AdaptiveRecommendation }>(
+    `/instructor/courses/${courseId}/overrides`,
+    payload
+  );
+  return res.data;
+}
+
+export async function getLlmHealth(): Promise<{ providers: Array<Record<string, unknown>> }> {
+  const res = await api.get<{ providers: Array<Record<string, unknown>> }>("/llm/health");
+  return res.data;
+}

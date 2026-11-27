@@ -20,7 +20,7 @@ async def get_db():
 
 async def init_db():
     # Import all models so metadata is populated before create_all
-    from app.models import user, lab, workspace, execution, template  # noqa: F401
+    from app.models import user, lab, workspace, execution, template, adaptive  # noqa: F401
     from app.modules.templates.registry import registry
 
     async with engine.begin() as conn:

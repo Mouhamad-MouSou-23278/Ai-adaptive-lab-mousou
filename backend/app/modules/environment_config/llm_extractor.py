@@ -18,6 +18,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 from app.core.config import settings
 from app.modules.environment_config.schemas import LLMConfigResponse
 from app.modules.environment_config.validator import validate_lab_config
+from app.modules.llm.chain import provider_chain
 from app.modules.templates.registry import registry
 
 logger = logging.getLogger(__name__)
@@ -703,19 +704,20 @@ class LLMExtractorService:
                         provider_used="validated-answers",
                     )
 
-        provider = self.get_active_provider()
-        if provider is None:
-            return _heuristic_extract(user_input, merged_cfg)
-
         prompt_parts = [f"Instructor input:\n{user_input}"]
         if merged_cfg:
             prompt_parts.append(f"Current partial config:\n{json.dumps(merged_cfg)}")
         combined_prompt = "\n\n".join(prompt_parts)
 
         try:
-            return await provider.extract_config(combined_prompt)
+            data, used_provider = await provider_chain.generate_structured(
+                _build_system_prompt(), combined_prompt, max_tokens=2048
+            )
+            proposed = data.get("proposed_config")
+            questions = _sanitize_questions(data.get("clarification_questions", []))
+            return _finalize_response(proposed, questions, provider_used=used_provider)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("LLM provider '%s' unavailable (%s); using heuristic fallback.", provider.name, exc)
+            logger.warning("LLM provider chain unavailable (%s); using heuristic fallback.", exc)
             res = _heuristic_extract(user_input, merged_cfg)
             res.warnings.append(
                 f"AI provider unavailable ({exc}); generated draft using deterministic template rules."
@@ -740,10 +742,6 @@ class LLMExtractorService:
             f"- {d.get('file')}:{d.get('line') or '?'}: {d.get('severity')}: {d.get('message')}"
             for d in diagnostics
         )
-        provider = self.get_active_provider()
-        if provider is None:
-            return f"Compiler reported:\n{diag_text}"
-
         system_prompt = (
             f"You are explaining {language} compiler errors to a student. "
             "ONLY explain the exact compiler diagnostics provided. "
@@ -754,7 +752,8 @@ class LLMExtractorService:
             f"Source code:\n{source_code[:4000]}"
         )
         try:
-            return await provider.complete_text(system_prompt, user_prompt, max_tokens=700)
+            text, _ = await provider_chain.generate_text(system_prompt, user_prompt, max_tokens=700)
+            return text
         except Exception:
             return f"Compiler reported:\n{diag_text}"
 

@@ -1,78 +1,112 @@
-# AI Lab Cloud Code Workspace — MVP
+# AI Lab Cloud Code Workspace + Adaptive Learning System (`LabCloud Studio v2`)
 
-Cloud workspace platform where **instructors** configure isolated lab environments (using an AI Configuration Extractor bounded by strict backend allowlists and fixed Docker templates) and **students** code, compile, and run interactively in browser IDEs over WebSocket.
+An academic cloud IDE, isolated PostgreSQL sandbox platform, and evidence-based **Adaptive Learning System**. Instructors design curriculum Blueprints, author approved lessons, provision Docker + PostgreSQL coding labs via an AI-assisted wizard, and monitor cohort progress; students complete 5-format diagnostics, learn via BKT-driven recommendations, and write Java/Python/C++/SQL code with a floating Pointer Events AI Tutor.
 
-## Core Architecture & Security Guarantees
-- **Frontend**: Next.js 16 (App Router) + TypeScript + Tailwind CSS + Monaco Editor + TanStack Query + Zustand
-- **Backend**: FastAPI + Pydantic v2 + SQLAlchemy Async + Alembic + PostgreSQL + WebSocket Execution Gateway
-- **Sandboxed Execution**: Ephemeral Docker containers per Run with:
-  - Non-root user (`uid=1000`, `gid=1000`)
-  - No network (`network_mode="none"`)
-  - Read-only root filesystem (`read_only=True`) + bounded writable `/tmp` tmpfs
-  - **Zero host mounts** (workspace files streamed into `/tmp/work` in memory)
-  - Dropped Linux capabilities (`cap_drop=["ALL"]`), `no-new-privileges`, default seccomp
-  - CPU, memory, PID, output size, and execution timeout limits
-  - Automatic container destruction after run or WebSocket disconnect
+---
 
-## Supported Templates (Language-Agnostic Registry)
-| Template ID | Language | Docker Image | Status |
-|---|---|---|---|
-| `java-basic-v1` | Java 21 OOP (`javac` + `java`) | `eclipse-temurin:21-jdk-alpine` | Verified MVP |
-| `python-basic-v1` | Python 3.12 | `python:3.12-alpine` | Available |
-| `cpp-basic-v1` | C++ GCC 14 | `gcc:14-alpine` | Available |
-| `nodejs-basic-v1` | Node.js 22 | `node:22-alpine` | Available |
+## Core Capabilities
 
-## Prerequisites
-- Python 3.11+
-- Node.js 18+
-- Docker Desktop (running)
+### Virtual Labs & Sandboxed Execution
+- **Isolated Code Containers**: Ephemeral Docker execution per run with `network_mode="none"`, `read_only=True`, non-root `uid=1000`, `cap_drop=["ALL"]`, `no-new-privileges`, bounded tmpfs, memory/CPU/PID limits, zero host mounts, and live WebSocket `stdin` / `stdout` / `stderr` streaming.
+- **Isolated Per-Student PostgreSQL 16**: DB templates (`java-postgres-v1`, `python-postgres-v1`, `sql-postgres-v1`) run over an internal Docker bridge (`lab_sandbox_internal`, no internet route) with scoped `NOSUPERUSER` credentials and live table previews in the IDE.
+- **AI Configuration Extractor**: Extracts lab configs via structured backend catalog questions (`select`/`radio`/`checkbox`/`boolean`) without ever generating raw Dockerfiles or unsafe host commands.
+- **Human-in-the-Loop IDE AI**: Selection Explain, Security/Clean-Code Optimize, Context-Aware File+CLI Chat, and Auto-Fix — every code edit requires explicit Accept/Reject diff confirmation.
+
+### Adaptive Learning System (Builds 1–10)
+1. **Course Blueprint & Prerequisite DAG (`/instructor/course-design`)**: Objectives, Knowledge Components (KCs) with BKT parameters (`p_l0`, `p_t`, `p_g`, `p_s`), acyclic prerequisite verification, and Lab-to-KC mapping.
+2. **Lesson Authoring + Approval Gate (`/courses/[courseId]/lessons/[lessonId]`)**: Fixed `concept_lab_v1` schema generated via LLM or manual editor with immutable versioning; drafts stay hidden from students until instructor approval.
+3. **Learner Profile & Preferences (`/profile`)**: Persistent experience level, explanation/hint style preferences, daily study goal, privacy acknowledgment, and 4-theme selector (*Academic Indigo*, *Dark Obsidian IDE*, *Emerald Lablight*, *Warm Paper*).
+4. **Diagnostic Assessments (`/courses/[courseId]/diagnostic`)**: All 5 item types (`multiple_choice`, `code_tracing`, `error_identification`, `code_completion`, `practical_task`) deterministically graded (answer keys stripped from student responses).
+5. **xAPI Learning Event Store (`learning_events`)**: Standardized Actor–Verb–Object–Result–Context–Extensions logging hooked into WebSocket code/SQL executions via an in-process `DomainEventBus`.
+6. **Bayesian Knowledge Tracing + Policy Rules Engine (`adaptive_engine/`)**: Pure Hexagonal domain core enforcing prerequisite readiness, error-streak remediation, teacher overrides, ML risk elevation, and explainable next actions.
+7. **Resilient Multi-Provider LLM Chain (`app/modules/llm/`)**: Chain of Responsibility + Circuit Breaker automatic failover across Gemini, Groq, OpenAI-compatible, Ollama, and deterministic fallback.
+8. **Floating AI & Adaptive Tutor Window (`FloatingAssistantWindow.tsx`)**: React 19–native Pointer Events draggable, resizable, dockable Left/Right/Floating window enforcing `attempt_before_hint` and `allow_full_solutions`.
+9. **Offline/Online ML Struggle Predictor (`backend/ml/`)**: Feature-flagged `HistGradientBoostingClassifier` trained with strict temporal anti-leakage validation (`max(train.ts) <= min(test.ts)`).
+10. **Instructor Analytics Dashboard (`/instructor/analytics/[courseId]`)**: Learning Objective coverage bars, struggle clusters, per-student recommendation explanations, and teacher override/KC-lock/reassessment controls.
+
+---
+
+## Architecture Overview
+
+```text
+frontend/ (Next.js 16 + React 19 + Tailwind v4 + Monaco + Pointer Events Floating Window)
+   │  REST (JWT) & WebSocket (/ws/executions/{workspace_id})
+   ▼
+backend/app/
+   ├── api/routes/         (auth, templates, labs, workspaces, courses, learners, diagnostics, events, adaptive, instructor_analytics)
+   ├── api/websocket/      (execution_gateway -> Docker/SQL sandbox + learning telemetry bridge)
+   ├── core/               (Async SQLAlchemy, PostgreSQL, Redis config, EventBus, JWT/bcrypt)
+   └── modules/
+       ├── execution/      (DockerRunner, CompilerService, SandboxDatabaseManager — immutable security boundary)
+       ├── templates/      (DB-backed Fixed Template Registry)
+       ├── llm/            (ProviderChain + Circuit Breaker)
+       ├── course_model/   (Prerequisite DAG + CourseBlueprintService)
+       ├── lesson_authoring/
+       ├── learner/
+       ├── diagnostics/
+       ├── learning_analytics/
+       ├── adaptive_engine/ (Hexagonal pure BKT + Rules Engine + ML Predictor adapter)
+       ├── personal_assistant/
+       └── instructor_analytics/
+```
+
+---
 
 ## Quick Start
 
-### 1. Start PostgreSQL & Redis + Pull Java Sandbox Image
+### 1. Start Infrastructure & Pull Sandbox Images
 ```powershell
-docker-compose up -d
+docker compose up -d
 docker pull eclipse-temurin:21-jdk-alpine
+docker build -t labcloud-java-postgres:21-v1 ./backend/app/modules/templates/dockerfiles/java-postgres-v1
 ```
-*(Optional for additional languages: `docker pull python:3.12-alpine`, `docker pull gcc:14-alpine`, `docker pull node:22-alpine`.)*
 
-### 2. Backend Setup (Python Virtual Environment)
+### 2. Backend Setup & Database Migrations
 ```powershell
 cd backend
-
-# Windows PowerShell
 .\setup_venv.ps1
-.\.venv\Scripts\Activate.ps1
-
-# Linux / macOS
-# bash setup_venv.sh && source .venv/bin/activate
+.\.venv\Scripts\alembic.exe upgrade head
+.\.venv\Scripts\python.exe scripts/create_admin.py
 ```
+Optional LLM provider keys in `backend/.env`:
+- `GEMINI_API_KEY` (primary), `GROQ_API_KEY`, `OPENAI_API_KEY`, or local `OLLAMA_BASE_URL`
+- Deterministic rules & fallbacks operate cleanly even without external API keys.
 
-Edit `backend/.env` (created from `backend/.env.example`) and add a free LLM API key:
-- **Google Gemini (Free Tier)**: Get key at https://aistudio.google.com/app/apikey and set `LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...`, `GEMINI_MODEL=gemini-2.5-flash`.
-- **Groq (Free Tier)**: Get key at https://console.groq.com/ and set `LLM_PROVIDER=groq`, `GROQ_API_KEY=...`.
-- **No LLM Key**: Leave blank — the built-in deterministic fallback still produces structured UI clarification controls.
-
-Run migrations and start the backend:
+Run backend API on port `8000`:
 ```powershell
-alembic upgrade head
-python scripts/create_admin.py
-python run.py
+.\.venv\Scripts\python.exe run.py
 ```
-Backend API runs at `http://localhost:8000` (docs at `http://localhost:8000/docs`).
 
-### 3. Frontend Setup
+### 3. Train & Evaluate ML Struggle Predictor
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m ml.train_pipeline
+.\.venv\Scripts\python.exe -m ml.evaluate
+```
+Trained model artifact saves to `backend/ml/artifacts/adaptive_model.joblib` with evaluation metrics in `eval_report.json`.
+
+### 4. Frontend Setup & Development Server
 ```powershell
 cd frontend
-Copy-Item .env.local.example .env.local   # Linux/macOS: cp .env.local.example .env.local
+Copy-Item .env.local.example .env.local
 npm install
 npm run dev
 ```
 Open `http://localhost:3000`.
 
-## Running Tests
+---
+
+## Testing & Quality Verification
+
 ```powershell
+# Complete Backend Test Suite (Unit, Property-Based, Security, Docker, Postgres Sandbox, ML & Adaptive E2E)
 cd backend
-.\.venv\Scripts\python.exe -m pytest tests/ -v
+.\.venv\Scripts\python.exe -m pytest tests/ -v --cov=app --cov-report=term-missing
+
+# Frontend ESLint + Next.js Production Build
+cd ..\frontend
+npm run lint
+npm run build
 ```
-Tests verify schema validation, injection blocking, path traversal rejection, template security policies, `javac` diagnostics parsing, live Docker Java OOP + `Scanner` stdin + memory/network isolation, and end-to-end REST + WebSocket execution.
+
+For full technical design rationale, ML benchmark tables, and security audits, see [docs/ADAPTIVE_LEARNING_REPORT.md](./docs/ADAPTIVE_LEARNING_REPORT.md) and [docs/ARCHITECTURE_ANALYSIS.md](./docs/ARCHITECTURE_ANALYSIS.md).

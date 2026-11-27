@@ -40,7 +40,9 @@ import { Diagnostic, ExecutionSocketClient } from "@/lib/websocket";
 import { FileTree } from "@/components/workspace/FileTree";
 import { EditorSelectionInfo, MonacoEditor } from "@/components/workspace/MonacoEditor";
 import { ExecutionPanel } from "@/components/workspace/ExecutionPanel";
-import { ChatItem, WorkspaceAIChat } from "@/components/workspace/WorkspaceAIChat";
+import { ChatItem } from "@/components/workspace/WorkspaceAIChat";
+import { FloatingAssistantWindow } from "@/components/workspace/FloatingAssistantWindow";
+import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import { DiffReviewModal, DiffReviewPayload } from "@/components/workspace/DiffReviewModal";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -419,6 +421,7 @@ export default function WorkspacePage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <ThemeSwitcher compact />
           <Button
             type="button"
             size="sm"
@@ -488,11 +491,7 @@ export default function WorkspacePage() {
         </div>
 
         {/* Center Code & Selection AI Bar */}
-        <div
-          className={`${
-            showAiDrawer ? "col-span-4" : "col-span-6"
-          } flex flex-col overflow-hidden bg-[#0b1120] transition-all`}
-        >
+        <div className="col-span-6 flex flex-col overflow-hidden bg-[#0b1120] transition-all">
           {resolvedOpenTabs.length > 0 && (
             <div className="flex items-center justify-between overflow-x-auto border-b border-slate-800 bg-slate-950 text-xs">
               <div className="flex items-center">
@@ -595,7 +594,7 @@ export default function WorkspacePage() {
         </div>
 
         {/* Execution + PostgreSQL DB Panel */}
-        <div className={`${showAiDrawer ? "col-span-3" : "col-span-4"} overflow-hidden`}>
+        <div className="col-span-4 overflow-hidden">
           <ExecutionPanel
             wsConnected={wsConnected}
             isRunning={isRunning}
@@ -639,38 +638,37 @@ export default function WorkspacePage() {
             onTabChange={() => setForcedPanelTab(null)}
           />
         </div>
-
-        {/* Collapsible Right AI Chatbot Sidebar */}
-        {showAiDrawer && (
-          <div className="col-span-3 overflow-hidden">
-            <WorkspaceAIChat
-              workspaceId={workspaceId}
-              files={files}
-              activeFile={resolvedActiveFile}
-              selectionText={selection?.text ?? null}
-              selectionRange={
-                selection
-                  ? { startLine: selection.startLine, endLine: selection.endLine }
-                  : null
-              }
-              terminalStdout={stdout}
-              terminalStderr={stderr}
-              diagnostics={diagnostics}
-              sqlError={sqlError}
-              autoFixing={autoFixing}
-              onTriggerAutoFix={handleAutoFix}
-              onReviewProposedEdit={handleReviewProposedEdit}
-              onRejectInlineEdit={(chatId) =>
-                setChatMessages((prev) =>
-                  prev.map((m) => (m.id === chatId ? { ...m, editDecision: "rejected" } : m))
-                )
-              }
-              messages={chatMessages}
-              onMessagesChange={setChatMessages}
-            />
-          </div>
-        )}
       </div>
+
+      {/* Draggable / Resizable / Dockable Floating AI & Adaptive Tutor Window */}
+      <FloatingAssistantWindow
+        open={showAiDrawer}
+        onClose={() => setShowAiDrawer(false)}
+        workspaceId={workspaceId}
+        files={files}
+        activeFile={resolvedActiveFile}
+        activeCode={resolvedContent}
+        selectionText={selection?.text ?? null}
+        selectionRange={
+          selection
+            ? { startLine: selection.startLine, endLine: selection.endLine }
+            : null
+        }
+        terminalStdout={stdout}
+        terminalStderr={stderr}
+        diagnostics={diagnostics}
+        sqlError={sqlError}
+        autoFixing={autoFixing}
+        onTriggerAutoFix={handleAutoFix}
+        onReviewProposedEdit={handleReviewProposedEdit}
+        onRejectInlineEdit={(chatId) =>
+          setChatMessages((prev) =>
+            prev.map((m) => (m.id === chatId ? { ...m, editDecision: "rejected" } : m))
+          )
+        }
+        chatMessages={chatMessages}
+        onChatMessagesChange={setChatMessages}
+      />
 
       {/* Mandatory Human-in-the-Loop Diff Modal (Accept / Reject) */}
       <DiffReviewModal

@@ -19,7 +19,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 
-from app.modules.environment_config.llm_extractor import llm_extractor
+from app.modules.llm.chain import provider_chain
 
 logger = logging.getLogger(__name__)
 
@@ -176,31 +176,11 @@ class WorkspaceAIService:
         question: Optional[str] = None,
     ) -> Dict[str, Any]:
         target_code = selection.strip() or full_code.strip()
-        provider = llm_extractor.get_active_provider()
-        if provider is None:
-            return {
-                "explanation": (
-                    f"AI provider is offline. Selected code from `{filename}` contains "
-                    f"{len(target_code.splitlines())} line(s). Review variable types, "
-                    "control flow, and resource handling carefully."
-                ),
-                "provider_used": "heuristic-fallback",
-            }
-
-        system_prompt = (
-            f"You are an expert {language} & SQL teaching assistant inside a cloud coding IDE. "
-            "Explain the student's selected code clearly, step-by-step, highlighting purpose, data flow, "
-            "OOP or SQL structure, and any subtle edge cases. Be concise and grounded ONLY in the code shown."
-        )
-        user_prompt = (
-            f"File: {filename}\n"
-            f"User question: {question or 'Explain how this selected code works clearly.'}\n\n"
-            f"Selected snippet:\n```{language}\n{_redact_secrets(target_code[:4000])}\n```\n\n"
-            f"Surrounding file context:\n```{language}\n{_redact_secrets(full_code[:6000])}\n```"
-        )
         try:
-            text = await provider.complete_text(system_prompt, user_prompt, max_tokens=1100)
-            return {"explanation": text, "provider_used": provider.name}
+            text, provider_used = await provider_chain.generate_text(
+                system_prompt, user_prompt, max_tokens=1100
+            )
+            return {"explanation": text, "provider_used": provider_used}
         except Exception as exc:  # noqa: BLE001
             logger.warning("explain_selection LLM error: %s", exc)
             return {
@@ -218,25 +198,6 @@ class WorkspaceAIService:
     ) -> Dict[str, Any]:
         focus_items = focus or ["security", "efficiency", "clean_code"]
         target = selection if selection.strip() else full_code
-        provider = llm_extractor.get_active_provider()
-
-        if provider is None:
-            return {
-                "summary": "Offline heuristic review (no external LLM key configured).",
-                "improvements": [
-                    {
-                        "category": "security",
-                        "title": "Parameterized Queries & Resource Safety",
-                        "description": "Ensure JDBC PreparedStatement and try-with-resources are used for all SQL queries.",
-                    }
-                ],
-                "original_code": full_code,
-                "proposed_code": full_code,
-                "is_full_file": True,
-                "target_file": filename,
-                "requires_confirmation": True,
-                "provider_used": "heuristic-fallback",
-            }
 
         system_prompt = (
             f"You are a senior {language}/SQL security engineer and clean-code architect.\n"
@@ -262,7 +223,9 @@ class WorkspaceAIService:
             f"Full file ({filename}):\n{_redact_secrets(full_code[:8000])}"
         )
         try:
-            data = await provider.complete_json(system_prompt, user_prompt, max_tokens=2400)
+            data, provider_used = await provider_chain.generate_structured(
+                system_prompt, user_prompt, max_tokens=2400
+            )
             proposed_full = str(data.get("proposed_full_file") or full_code)
             return {
                 "summary": str(data.get("summary") or "Optimization proposal ready for review."),
@@ -272,13 +235,19 @@ class WorkspaceAIService:
                 "is_full_file": True,
                 "target_file": filename,
                 "requires_confirmation": True,
-                "provider_used": provider.name,
+                "provider_used": provider_used,
             }
         except Exception as exc:  # noqa: BLE001
             logger.warning("optimize_selection LLM error: %s", exc)
             return {
-                "summary": f"Optimization unavailable ({exc}).",
-                "improvements": [],
+                "summary": f"Offline heuristic review ({exc}).",
+                "improvements": [
+                    {
+                        "category": "security",
+                        "title": "Parameterized Queries & Resource Safety",
+                        "description": "Use JDBC PreparedStatement and try-with-resources for DB/Scanner cleanup.",
+                    }
+                ],
                 "original_code": full_code,
                 "proposed_code": full_code,
                 "is_full_file": True,
@@ -310,25 +279,10 @@ class WorkspaceAIService:
             include_terminal=True,
         )
 
-        # Pick best target file from diagnostics if present
         target_file = active_file
         if diagnostics and diagnostics[0].get("file") in files_map:
             target_file = str(diagnostics[0]["file"])
         original_code = files_map.get(target_file, "")
-
-        provider = llm_extractor.get_active_provider()
-        if provider is None:
-            return {
-                "target_file": target_file,
-                "root_cause": "AI provider unavailable; review compiler diagnostics and stderr directly.",
-                "explanation": "No automatic code modification proposed offline.",
-                "security_notes": "All edits require explicit student confirmation before applying.",
-                "original_code": original_code,
-                "proposed_code": original_code,
-                "context_chars_used": context_chars,
-                "requires_confirmation": True,
-                "provider_used": "heuristic-fallback",
-            }
 
         system_prompt = (
             f"You are an automated secure code-repair assistant for a {language} + PostgreSQL academic IDE.\n"
@@ -347,7 +301,9 @@ class WorkspaceAIService:
         )
 
         try:
-            data = await provider.complete_json(system_prompt, context_text, max_tokens=2600)
+            data, provider_used = await provider_chain.generate_structured(
+                system_prompt, context_text, max_tokens=2600
+            )
             chosen_file = str(data.get("target_file") or target_file)
             if chosen_file not in files_map:
                 chosen_file = target_file
@@ -363,15 +319,15 @@ class WorkspaceAIService:
                 "proposed_code": proposed_code,
                 "context_chars_used": context_chars,
                 "requires_confirmation": True,
-                "provider_used": provider.name,
+                "provider_used": provider_used,
             }
         except Exception as exc:  # noqa: BLE001
             logger.warning("auto_fix LLM error: %s", exc)
             return {
                 "target_file": target_file,
-                "root_cause": f"Auto-Fix request failed: {exc}",
-                "explanation": "",
-                "security_notes": "",
+                "root_cause": f"Auto-Fix fallback ({exc}); review compiler/runtime diagnostics directly.",
+                "explanation": "No automatic modification applied without AI response.",
+                "security_notes": "All edits require explicit confirmation before applying.",
                 "original_code": original_code,
                 "proposed_code": original_code,
                 "context_chars_used": context_chars,
@@ -405,19 +361,6 @@ class WorkspaceAIService:
             db_state=db_state,
             include_terminal=include_terminal,
         )
-
-        provider = llm_extractor.get_active_provider()
-        if provider is None:
-            return {
-                "reply": (
-                    f"Loaded {len(selected_files)} file(s) ({context_chars} chars context). "
-                    "External LLM provider is unavailable right now; verify your API key in `.env`."
-                ),
-                "proposed_edit": None,
-                "context_chars_used": context_chars,
-                "context_budget_chars": MAX_CONTEXT_CHARS,
-                "provider_used": "heuristic-fallback",
-            }
 
         recent_history = history[-6:] if history else []
         hist_str = "\n".join(
@@ -453,7 +396,9 @@ class WorkspaceAIService:
         )
 
         try:
-            data = await provider.complete_json(system_prompt, user_prompt, max_tokens=2600)
+            data, provider_used = await provider_chain.generate_structured(
+                system_prompt, user_prompt, max_tokens=2600
+            )
             reply = str(data.get("reply") or "Here is my response.")
             raw_edit = data.get("proposed_edit")
             proposed_edit: Optional[Dict[str, Any]] = None
@@ -472,12 +417,12 @@ class WorkspaceAIService:
                 "proposed_edit": proposed_edit,
                 "context_chars_used": context_chars,
                 "context_budget_chars": MAX_CONTEXT_CHARS,
-                "provider_used": provider.name,
+                "provider_used": provider_used,
             }
         except Exception as exc:  # noqa: BLE001
             logger.warning("chat LLM error: %s", exc)
             return {
-                "reply": f"AI assistant encountered an error: {exc}",
+                "reply": f"AI providers unavailable ({exc}). Loaded {len(selected_files)} file(s) ({context_chars} chars).",
                 "proposed_edit": None,
                 "context_chars_used": context_chars,
                 "context_budget_chars": MAX_CONTEXT_CHARS,

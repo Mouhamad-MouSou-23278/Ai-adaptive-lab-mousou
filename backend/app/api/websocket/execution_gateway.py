@@ -29,6 +29,7 @@ from app.models.user import User, UserRole
 from app.models.workspace import Workspace
 from app.modules.execution.manager import execution_manager
 from app.modules.execution.sql_runner import sandbox_db_manager
+from app.modules.learning_analytics.collector import learning_event_collector
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -143,8 +144,42 @@ async def execution_websocket(
 
     active_execution_id: Optional[str] = None
     stdin_queue: asyncio.Queue = asyncio.Queue()
+    exec_meta: Dict[str, Dict[str, Any]] = {}
+
+    async def _emit_learning_outcome(
+        exec_id: str,
+        start_file: str,
+        final_status: str,
+        exit_code: Optional[int],
+        error_count: int = 0,
+        error_category: Optional[str] = None,
+    ) -> None:
+        if final_status == "cancelled":
+            return
+        try:
+            async with AsyncSessionLocal() as session:
+                await learning_event_collector.record_lab_execution_outcome(
+                    db=session,
+                    workspace_id=workspace_id,
+                    execution_id=exec_id,
+                    start_file=start_file,
+                    final_status=final_status,
+                    exit_code=exit_code,
+                    error_count=error_count,
+                    error_category=error_category,
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Learning telemetry emission skipped for exec %s: %s", exec_id, exc)
 
     async def send_event(event: Dict[str, Any]) -> None:
+        if active_execution_id and active_execution_id in exec_meta:
+            etype = event.get("type")
+            if etype == "compiler_diagnostics":
+                diags = event.get("diagnostics") or []
+                err_cnt = sum(1 for d in diags if str(d.get("severity", "error")).lower() != "warning")
+                exec_meta[active_execution_id]["diag_errors"] += err_cnt
+            elif etype == "sql_result" and event.get("error"):
+                exec_meta[active_execution_id]["sql_error"] = True
         try:
             await websocket.send_text(json.dumps(event))
         except Exception:
@@ -167,6 +202,27 @@ async def execution_websocket(
         if active_execution_id == exec_id:
             active_execution_id = None
         await _persist_execution_finish(exec_id, final_status, exit_code, container_id)
+        meta = exec_meta.pop(exec_id, {})
+        diag_errs = int(meta.get("diag_errors", 0))
+        had_sql_err = bool(meta.get("sql_error", False))
+        err_cat: Optional[str] = None
+        if diag_errs > 0:
+            err_cat = "compile_error"
+        elif had_sql_err:
+            err_cat = "sql_error"
+        elif final_status == "timeout":
+            err_cat = "timeout"
+        elif final_status == "failed" or (exit_code is not None and exit_code != 0):
+            err_cat = "runtime_error"
+
+        await _emit_learning_outcome(
+            exec_id=exec_id,
+            start_file=str(meta.get("start_file") or workspace.lab.start_file or "Main.java"),
+            final_status=final_status,
+            exit_code=exit_code,
+            error_count=diag_errs + (1 if had_sql_err or (exit_code not in (None, 0) and diag_errs == 0) else 0),
+            error_category=err_cat,
+        )
 
     async def _receive_loop() -> None:
         nonlocal active_execution_id, stdin_queue
@@ -200,6 +256,11 @@ async def execution_websocket(
                     stdin_queue = asyncio.Queue()
                     exec_id = str(uuid.uuid4())
                     active_execution_id = exec_id
+                    exec_meta[exec_id] = {
+                        "start_file": start_file,
+                        "diag_errors": 0,
+                        "sql_error": False,
+                    }
 
                     async with AsyncSessionLocal() as session:
                         exec_record = Execution(
@@ -258,6 +319,14 @@ async def execution_websocket(
                         workspace.db_name, workspace.db_user, workspace.db_password
                     )
                     await send_event({"type": "db_state", "state": state})
+                    await _emit_learning_outcome(
+                        exec_id=f"sql-{uuid.uuid4().hex[:12]}",
+                        start_file=filename,
+                        final_status="failed" if res["error"] else "finished",
+                        exit_code=1 if res["error"] else 0,
+                        error_count=1 if res["error"] else 0,
+                        error_category="sql_error" if res["error"] else None,
+                    )
 
                 elif msg_type == "refresh_db":
                     if workspace.db_name and workspace.db_user and workspace.db_password:
