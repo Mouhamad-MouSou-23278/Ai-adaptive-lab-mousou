@@ -1,23 +1,27 @@
 "use client";
 
-import Link from "next/link";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { useAuthStore } from "@/lib/auth";
+import { AppShell } from "@/components/layout/AppShell";
 import { LabWizard } from "@/components/instructor/LabWizard";
-import { Button } from "@/components/ui/button";
 
 export default function LabSetupPage() {
+  const router = useRouter();
+  const { user, loading } = useAuthStore();
+
+  useEffect(() => {
+    if (!loading && !user) {
+      router.replace("/login");
+    }
+  }, [loading, user, router]);
+
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white px-6 py-4 flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-slate-900">Instructor Lab Setup Wizard</h1>
-        <Link href="/dashboard">
-          <Button variant="outline" size="sm">
-            Back to Dashboard
-          </Button>
-        </Link>
-      </header>
-      <main className="p-6">
-        <LabWizard />
-      </main>
-    </div>
+    <AppShell
+      title="Instructor Lab Setup Wizard"
+      subtitle="Use the AI Configuration Extractor or select approved template controls directly. Backend validation enforces all Docker security boundaries."
+    >
+      <LabWizard />
+    </AppShell>
   );
 }

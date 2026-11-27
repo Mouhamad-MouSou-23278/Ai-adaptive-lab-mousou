@@ -1,22 +1,25 @@
 """
 WebSocket Execution Gateway
 Endpoint: /ws/executions/{workspace_id}
-Authenticates via ?token=<JWT> query param.
+Authenticates via ?token=<JWT>, verifies workspace ownership, streams
+stdin/stdout/stderr/diagnostics/status/exit_code/timeout/cancellation,
+persists Execution records, and cleans up containers on disconnect or idle timeout.
 """
 
 import asyncio
 import json
 import logging
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query, Depends
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
 
-from app.core.database import get_db
+from app.core.database import AsyncSessionLocal, get_db
 from app.core.security import decode_token
 from app.models.execution import Execution, ExecutionStatus
 from app.models.user import User, UserRole
@@ -26,11 +29,12 @@ from app.modules.execution.manager import execution_manager
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+_WS_IDLE_TIMEOUT_SECONDS = 900  # 15 minutes
+
 
 async def _authenticate_ws(token: str) -> Optional[Dict[str, Any]]:
     try:
-        payload = decode_token(token)
-        return payload
+        return decode_token(token)
     except Exception:
         return None
 
@@ -61,6 +65,31 @@ async def _get_workspace(
     return ws
 
 
+async def _persist_execution_finish(
+    execution_id: str,
+    final_status: str,
+    exit_code: Optional[int],
+    container_id: Optional[str],
+) -> None:
+    status_map = {
+        "finished": ExecutionStatus.finished,
+        "failed": ExecutionStatus.failed,
+        "timeout": ExecutionStatus.timeout,
+        "cancelled": ExecutionStatus.cancelled,
+    }
+    async with AsyncSessionLocal() as session:
+        res = await session.execute(
+            select(Execution).where(Execution.id == UUID(execution_id))
+        )
+        rec = res.scalar_one_or_none()
+        if rec:
+            rec.status = status_map.get(final_status, ExecutionStatus.failed)
+            rec.exit_code = exit_code
+            rec.container_id = container_id
+            rec.finished_at = datetime.now(timezone.utc)
+            await session.commit()
+
+
 @router.websocket("/ws/executions/{workspace_id}")
 async def execution_websocket(
     websocket: WebSocket,
@@ -68,7 +97,6 @@ async def execution_websocket(
     token: str = Query(...),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    # --- Auth ---
     payload = await _authenticate_ws(token)
     if payload is None or not payload.get("sub"):
         await websocket.close(code=4001, reason="Unauthorized")
@@ -79,7 +107,6 @@ async def execution_websocket(
         await websocket.close(code=4001, reason="Unauthorized")
         return
 
-    # --- Verify workspace ---
     workspace = await _get_workspace(workspace_id, user, db)
     if workspace is None:
         await websocket.close(code=4004, reason="Workspace not found")
@@ -88,7 +115,7 @@ async def execution_websocket(
     await websocket.accept()
     logger.info("WS connected for workspace %s user %s", workspace_id, user.id)
 
-    execution_id: Optional[str] = None
+    active_execution_id: Optional[str] = None
     stdin_queue: asyncio.Queue = asyncio.Queue()
 
     async def send_event(event: Dict[str, Any]) -> None:
@@ -97,12 +124,24 @@ async def execution_websocket(
         except Exception:
             pass
 
-    # Listen for client messages in a background task
+    async def _on_execution_complete(
+        exec_id: str,
+        final_status: str,
+        exit_code: Optional[int],
+        container_id: Optional[str],
+    ) -> None:
+        nonlocal active_execution_id
+        if active_execution_id == exec_id:
+            active_execution_id = None
+        await _persist_execution_finish(exec_id, final_status, exit_code, container_id)
+
     async def _receive_loop() -> None:
-        nonlocal execution_id
+        nonlocal active_execution_id, stdin_queue
         try:
             while True:
-                raw = await websocket.receive_text()
+                raw = await asyncio.wait_for(
+                    websocket.receive_text(), timeout=_WS_IDLE_TIMEOUT_SECONDS
+                )
                 try:
                     msg = json.loads(raw)
                 except json.JSONDecodeError:
@@ -112,63 +151,60 @@ async def execution_websocket(
                 msg_type = msg.get("type")
 
                 if msg_type == "start_execution":
-                    if execution_id is not None:
+                    if active_execution_id is not None:
                         await send_event(
                             {"type": "error", "message": "Execution already running."}
                         )
                         continue
 
-                    start_file = msg.get("start_file", "")
-                    if not start_file:
+                    start_file = str(msg.get("start_file") or workspace.lab.start_file or "")
+                    if not start_file or ".." in start_file or "/" in start_file or "\\" in start_file:
                         await send_event(
-                            {"type": "error", "message": "start_file is required."}
+                            {"type": "error", "message": "Invalid start_file."}
                         )
                         continue
 
-                    execution_id = str(uuid.uuid4())
+                    # Reset stdin queue for fresh execution
+                    stdin_queue = asyncio.Queue()
+                    exec_id = str(uuid.uuid4())
+                    active_execution_id = exec_id
 
-                    # Persist execution record
-                    exec_record = Execution(
-                        id=UUID(execution_id),
-                        workspace_id=workspace_id,
-                        status=ExecutionStatus.pending,
-                    )
-                    db.add(exec_record)
-                    await db.commit()
+                    async with AsyncSessionLocal() as session:
+                        exec_record = Execution(
+                            id=UUID(exec_id),
+                            workspace_id=workspace_id,
+                            status=ExecutionStatus.pending,
+                        )
+                        session.add(exec_record)
+                        await session.commit()
 
-                    await send_event(
-                        {"type": "execution_started", "execution_id": execution_id}
-                    )
-
-                    # Load lab info to get template_id
-                    result = await db.execute(
-                        select(Workspace)
-                        .options(selectinload(Workspace.lab))
-                        .where(Workspace.id == workspace_id)
-                    )
-                    ws_obj = result.scalar_one_or_none()
-                    template_id = ws_obj.lab.template_id if ws_obj and ws_obj.lab else ""
-                    files_path = ws_obj.files_path if ws_obj else ""
+                    await send_event({"type": "execution_started", "execution_id": exec_id})
 
                     await execution_manager.start_execution(
-                        execution_id=execution_id,
-                        workspace_path=files_path,
-                        template_id=template_id,
+                        execution_id=exec_id,
+                        workspace_path=workspace.files_path,
+                        template_id=workspace.lab.template_id,
                         start_file=start_file,
                         stdin_queue=stdin_queue,
                         output_callback=send_event,
+                        runtime_version=workspace.lab.runtime_version,
+                        on_complete=_on_execution_complete,
                     )
 
                 elif msg_type == "stdin":
                     data = msg.get("data", "")
-                    await stdin_queue.put(data)
+                    if active_execution_id is not None and isinstance(data, str):
+                        await stdin_queue.put(data)
 
                 elif msg_type == "cancel_execution":
-                    if execution_id:
-                        await execution_manager.cancel_execution(execution_id)
-                        await send_event({"type": "execution_status", "status": "cancelled"})
-                        execution_id = None
+                    if active_execution_id:
+                        eid = active_execution_id
+                        await execution_manager.cancel_execution(eid)
+                        active_execution_id = None
 
+        except asyncio.TimeoutError:
+            await send_event({"type": "error", "message": "WebSocket idle timeout reached."})
+            await websocket.close(code=4008, reason="Idle timeout")
         except WebSocketDisconnect:
             pass
         except Exception as exc:
@@ -177,6 +213,6 @@ async def execution_websocket(
     try:
         await _receive_loop()
     finally:
-        if execution_id:
-            await execution_manager.cleanup_execution(execution_id)
+        if active_execution_id:
+            await execution_manager.cleanup_execution(active_execution_id)
         logger.info("WS disconnected workspace %s", workspace_id)

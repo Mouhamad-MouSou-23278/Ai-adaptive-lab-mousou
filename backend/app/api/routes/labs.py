@@ -1,5 +1,5 @@
 """
-Lab routes: create, list, inspect, update, delete, and LLM config extraction.
+Lab routes: create, list, inspect, update, delete, validate, and LLM config extraction.
 """
 
 from typing import Annotated, Any, Dict, List, Optional
@@ -27,6 +27,8 @@ router = APIRouter(prefix="/labs", tags=["labs"])
 
 class ExtractConfigInput(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=4000)
+    current_config: Optional[Dict[str, Any]] = None
+    clarification_answers: Optional[Dict[str, Any]] = None
 
 
 class LabOut(BaseModel):
@@ -87,24 +89,16 @@ async def extract_lab_config(
     payload: ExtractConfigInput,
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> LLMConfigResponse:
-    """Ask the LLM Configuration Extractor to propose a LabEnvironmentSpec or ask clarifying questions."""
+    """
+    Ask the LLM Configuration Extractor to extract a LabEnvironmentSpec or
+    produce structured select/radio/checkbox clarification questions.
+    """
     _require_instructor(current_user)
-    response = await llm_extractor.extract_config(payload.prompt)
-    if response.proposed_config is not None:
-        validation = validate_lab_config(response.proposed_config)
-        if validation.status == "rejected":
-            return LLMConfigResponse(
-                proposed_config=None,
-                clarification_questions=[
-                    {
-                        "id": "validation_error",
-                        "question": f"AI proposal failed strict validation: {'; '.join(validation.errors)}",
-                        "type": "select",
-                        "options": ["java-basic-v1", "python-basic-v1", "cpp-basic-v1", "nodejs-basic-v1"],
-                    }
-                ],
-            )
-    return response
+    return await llm_extractor.extract_config(
+        user_input=payload.prompt,
+        current_config=payload.current_config,
+        clarification_answers=payload.clarification_answers,
+    )
 
 
 @router.post("/validate", response_model=ValidationResult)
@@ -133,7 +127,6 @@ async def create_lab(
             detail={"errors": validation.errors, "warnings": validation.warnings},
         )
 
-    # Always force network_access=False in sandboxed execution
     lab = Lab(
         instructor_id=current_user.id,
         course_name=payload.course_name,
@@ -161,7 +154,7 @@ async def list_labs(
     current_user: Annotated[User, Depends(get_current_user)],
     db: AsyncSession = Depends(get_db),
 ) -> List[LabOut]:
-    """List labs (instructors see their own; students see active labs)."""
+    """Instructors see their own labs; students see active virtual labs."""
     if current_user.role in (UserRole.instructor, UserRole.admin):
         stmt = select(Lab).where(Lab.instructor_id == current_user.id)
     else:

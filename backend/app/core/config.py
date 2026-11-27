@@ -1,16 +1,16 @@
+from typing import List, Union
 from pydantic import field_validator
 from pydantic_settings import BaseSettings
-from typing import List, Union
 
 
 class Settings(BaseSettings):
     # Database
-    DATABASE_URL: str = "postgresql+asyncpg://labuser:labpassword@localhost:5432/labdb"
+    DATABASE_URL: str = "postgresql+asyncpg://labuser:labpassword@localhost:5433/labdb"
 
     # JWT
-    SECRET_KEY: str = "change-me"
+    SECRET_KEY: str = "change-me-to-a-long-random-string-at-least-32-chars"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
 
     # Docker execution limits
     DOCKER_SOCKET: str = "unix:///var/run/docker.sock"
@@ -23,16 +23,19 @@ class Settings(BaseSettings):
     # LLM
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
     OPENAI_API_KEY: str = ""
-    LLM_MAX_REQUESTS_PER_MINUTE: int = 10
+    OPENAI_MODEL: str = "gpt-4o-mini"
+    LLM_MAX_REQUESTS_PER_MINUTE: int = 15
     LLM_REQUEST_TIMEOUT_SECONDS: int = 30
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
 
     # CORS
-    ALLOWED_ORIGINS: Union[List[str], str] = ["http://localhost:3000"]
+    ALLOWED_ORIGINS: Union[List[str], str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     @field_validator("ALLOWED_ORIGINS", mode="before")
     @classmethod
@@ -48,6 +51,7 @@ class Settings(BaseSettings):
     model_config = {
         "env_file": ".env",
         "env_file_encoding": "utf-8",
+        "extra": "ignore",
     }
 
 

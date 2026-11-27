@@ -1,8 +1,6 @@
 """001_initial
 
-Initial database schema for AI Lab Cloud Code Workspace.
-
-Creates tables:
+Initial database schema matching SQLAlchemy models:
   - users
   - labs
   - workspaces
@@ -10,7 +8,6 @@ Creates tables:
 
 Revision ID: 001
 Revises:
-Create Date: 2024-01-01 00:00:00.000000
 """
 from __future__ import annotations
 
@@ -18,7 +15,6 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-# revision identifiers, used by Alembic.
 revision: str = "001"
 down_revision: str | None = None
 branch_labels: str | tuple[str, ...] | None = None
@@ -26,194 +22,105 @@ depends_on: str | tuple[str, ...] | None = None
 
 
 def upgrade() -> None:
-    # ------------------------------------------------------------------
-    # ENUM types
-    # ------------------------------------------------------------------
-    user_role = postgresql.ENUM(
-        "student", "instructor", "admin",
-        name="userrole",
-        create_type=True,
-    )
-    user_role.create(op.get_bind(), checkfirst=True)
+    userrole = postgresql.ENUM("instructor", "student", "admin", name="userrole", create_type=True)
+    userrole.create(op.get_bind(), checkfirst=True)
 
-    lab_status = postgresql.ENUM(
-        "draft", "published", "archived",
-        name="labstatus",
-        create_type=True,
-    )
-    lab_status.create(op.get_bind(), checkfirst=True)
+    labstatus = postgresql.ENUM("draft", "active", "archived", name="labstatus", create_type=True)
+    labstatus.create(op.get_bind(), checkfirst=True)
 
-    workspace_status = postgresql.ENUM(
-        "pending", "running", "stopped", "error",
-        name="workspacestatus",
-        create_type=True,
-    )
-    workspace_status.create(op.get_bind(), checkfirst=True)
-
-    execution_status = postgresql.ENUM(
-        "queued", "running", "success", "failure", "timeout", "cancelled",
+    executionstatus = postgresql.ENUM(
+        "pending", "compiling", "running", "finished", "failed", "timeout", "cancelled",
         name="executionstatus",
         create_type=True,
     )
-    execution_status.create(op.get_bind(), checkfirst=True)
+    executionstatus.create(op.get_bind(), checkfirst=True)
 
-    # ------------------------------------------------------------------
-    # users
-    # ------------------------------------------------------------------
     op.create_table(
         "users",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("email", sa.String(length=255), nullable=False),
-        sa.Column("hashed_password", sa.String(length=255), nullable=False),
-        sa.Column("full_name", sa.String(length=255), nullable=True),
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("email", sa.String(), nullable=False),
+        sa.Column("hashed_password", sa.String(), nullable=False),
+        sa.Column("full_name", sa.String(), nullable=False),
         sa.Column(
             "role",
-            sa.Enum("student", "instructor", "admin", name="userrole"),
-            nullable=False,
-            server_default="student",
-        ),
-        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("true")),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
+            postgresql.ENUM("instructor", "student", "admin", name="userrole", create_type=False),
             nullable=False,
         ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            onupdate=sa.func.now(),
-            nullable=False,
-        ),
+        sa.Column("is_active", sa.Boolean(), nullable=True, server_default=sa.text("true")),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
-    op.create_index(op.f("ix_users_id"), "users", ["id"], unique=False)
 
-    # ------------------------------------------------------------------
-    # labs
-    # ------------------------------------------------------------------
     op.create_table(
         "labs",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("title", sa.String(length=255), nullable=False),
-        sa.Column("description", sa.Text(), nullable=True),
-        sa.Column("template_id", sa.String(length=100), nullable=False),
-        sa.Column("config", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("instructor_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("course_name", sa.String(), nullable=False),
+        sa.Column("course_code", sa.String(), nullable=False),
+        sa.Column("template_id", sa.String(), nullable=False),
+        sa.Column("language", sa.String(), nullable=False),
+        sa.Column("runtime_version", sa.String(), nullable=False),
+        sa.Column("project_structure", sa.String(), nullable=True),
+        sa.Column("start_file", sa.String(), nullable=False),
+        sa.Column("stdin_required", sa.Boolean(), nullable=True, server_default=sa.text("false")),
+        sa.Column("persistent_workspace", sa.Boolean(), nullable=True, server_default=sa.text("true")),
+        sa.Column("dependencies", sa.JSON(), nullable=True),
+        sa.Column("network_access", sa.Boolean(), nullable=True, server_default=sa.text("false")),
+        sa.Column("config_json", sa.JSON(), nullable=False),
         sa.Column(
             "status",
-            sa.Enum("draft", "published", "archived", name="labstatus"),
-            nullable=False,
-            server_default="draft",
+            postgresql.ENUM("draft", "active", "archived", name="labstatus", create_type=False),
+            nullable=True,
         ),
-        sa.Column("instructor_id", sa.Integer(), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            onupdate=sa.func.now(),
-            nullable=False,
-        ),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=True),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["instructor_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_labs_id"), "labs", ["id"], unique=False)
-    op.create_index(op.f("ix_labs_instructor_id"), "labs", ["instructor_id"], unique=False)
-    op.create_index(op.f("ix_labs_status"), "labs", ["status"], unique=False)
 
-    # ------------------------------------------------------------------
-    # workspaces
-    # ------------------------------------------------------------------
     op.create_table(
         "workspaces",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("lab_id", sa.Integer(), nullable=False),
-        sa.Column("student_id", sa.Integer(), nullable=False),
-        sa.Column(
-            "status",
-            sa.Enum("pending", "running", "stopped", "error", name="workspacestatus"),
-            nullable=False,
-            server_default="pending",
-        ),
-        sa.Column("container_id", sa.String(length=128), nullable=True),
-        sa.Column("port", sa.Integer(), nullable=True),
-        sa.Column("files", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            onupdate=sa.func.now(),
-            nullable=False,
-        ),
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("student_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("lab_id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("files_path", sa.String(), nullable=False),
+        sa.Column("total_size_bytes", sa.BigInteger(), nullable=True, server_default="0"),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=True),
+        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["lab_id"], ["labs.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["student_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("lab_id", "student_id", name="uq_workspace_lab_student"),
     )
-    op.create_index(op.f("ix_workspaces_id"), "workspaces", ["id"], unique=False)
-    op.create_index(op.f("ix_workspaces_lab_id"), "workspaces", ["lab_id"], unique=False)
-    op.create_index(op.f("ix_workspaces_student_id"), "workspaces", ["student_id"], unique=False)
 
-    # ------------------------------------------------------------------
-    # executions
-    # ------------------------------------------------------------------
     op.create_table(
         "executions",
-        sa.Column("id", sa.Integer(), nullable=False),
-        sa.Column("workspace_id", sa.Integer(), nullable=False),
+        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("workspace_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column(
             "status",
-            sa.Enum(
-                "queued", "running", "success", "failure", "timeout", "cancelled",
+            postgresql.ENUM(
+                "pending", "compiling", "running", "finished", "failed", "timeout", "cancelled",
                 name="executionstatus",
+                create_type=False,
             ),
-            nullable=False,
-            server_default="queued",
+            nullable=True,
         ),
-        sa.Column("stdout", sa.Text(), nullable=True),
-        sa.Column("stderr", sa.Text(), nullable=True),
         sa.Column("exit_code", sa.Integer(), nullable=True),
-        sa.Column("duration_ms", sa.Integer(), nullable=True),
-        sa.Column("memory_bytes", sa.BigInteger(), nullable=True),
-        sa.Column("triggered_by", sa.Integer(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
+        sa.Column("container_id", sa.String(), nullable=True),
+        sa.Column("started_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=True),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["workspace_id"], ["workspaces.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["triggered_by"], ["users.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(op.f("ix_executions_id"), "executions", ["id"], unique=False)
-    op.create_index(op.f("ix_executions_workspace_id"), "executions", ["workspace_id"], unique=False)
-    op.create_index(op.f("ix_executions_status"), "executions", ["status"], unique=False)
 
 
 def downgrade() -> None:
-    # Drop tables in reverse dependency order
     op.drop_table("executions")
     op.drop_table("workspaces")
     op.drop_table("labs")
+    op.drop_index(op.f("ix_users_email"), table_name="users")
     op.drop_table("users")
-
-    # Drop enum types
     op.execute("DROP TYPE IF EXISTS executionstatus")
-    op.execute("DROP TYPE IF EXISTS workspacestatus")
     op.execute("DROP TYPE IF EXISTS labstatus")
     op.execute("DROP TYPE IF EXISTS userrole")

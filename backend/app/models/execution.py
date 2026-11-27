@@ -23,7 +23,7 @@ class Execution(Base):
     __tablename__ = "executions"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    workspace_id = Column(UUID(as_uuid=True), ForeignKey("workspaces.id"), nullable=False)
+    workspace_id = Column(UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
     status = Column(SqlEnum(ExecutionStatus), default=ExecutionStatus.pending)
     exit_code = Column(Integer, nullable=True)
     container_id = Column(String, nullable=True)

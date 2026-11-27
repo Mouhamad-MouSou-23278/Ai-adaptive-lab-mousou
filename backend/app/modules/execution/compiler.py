@@ -1,5 +1,6 @@
 """
-CompilerService: runs language-specific compilation steps and parses diagnostics.
+CompilerService: runs language-specific compilation inside a locked-down temporary
+container (zero host mounts, read-only rootfs, no network) and parses diagnostics.
 """
 
 import asyncio
@@ -11,6 +12,11 @@ from typing import List, Optional
 import docker
 import docker.errors
 
+from app.modules.execution.process_manager import (
+    TAR_UNPACK_SH,
+    build_workspace_tar_b64,
+    safe_destroy_container,
+)
 from app.modules.templates.registry import registry
 
 logger = logging.getLogger(__name__)
@@ -33,7 +39,7 @@ class CompileResult:
 
 
 class CompilerService:
-    """Runs compilation inside a temporary Docker container and parses output."""
+    """Runs compilation inside a temporary Docker container and parses diagnostics."""
 
     def __init__(self) -> None:
         try:
@@ -42,11 +48,20 @@ class CompilerService:
             logger.warning("Docker client unavailable: %s", exc)
             self._client = None  # type: ignore[assignment]
 
+    def _get_client(self):
+        if self._client is None:
+            try:
+                self._client = docker.from_env()
+            except Exception:
+                return None
+        return self._client
+
     async def compile(
         self,
         workspace_path: str,
         template_id: str,
         start_file: str,
+        runtime_version: Optional[str] = None,
     ) -> CompileResult:
         template = registry.get_template(template_id)
         if template is None:
@@ -64,10 +79,10 @@ class CompilerService:
             )
 
         if template.build_command is None:
-            # Interpreted language – no compilation step
             return CompileResult(success=True)
 
-        if self._client is None:
+        client = self._get_client()
+        if client is None:
             return CompileResult(
                 success=False,
                 diagnostics=[
@@ -81,33 +96,59 @@ class CompilerService:
                 ],
             )
 
-        build_cmd = template.build_command.replace("{start_file}", start_file)
-        full_cmd = f"sh -c '{build_cmd} 2>&1; echo __EXIT__$?'"
+        version = runtime_version or template.runtime_versions[0]
+        build_cmd = (
+            template.build_command
+            .replace("{start_file}", start_file)
+            .replace("{version}", version)
+        )
+        full_cmd = ["sh", "-c", f"{TAR_UNPACK_SH} && cd /tmp/work && {build_cmd}"]
 
-        loop = asyncio.get_event_loop()
-        try:
-            raw_output: str = await loop.run_in_executor(
-                None,
-                lambda: self._client.containers.run(
+        payload_bytes = build_workspace_tar_b64(workspace_path)
+        limits = template.resource_limits
+        security = template.security_policy
+
+        def _compile_sync() -> tuple[int, str]:
+            container = None
+            sock = None
+            try:
+                container = client.containers.create(
                     image=template.docker_image,
                     command=full_cmd,
-                    remove=True,
                     network_mode="none",
-                    mem_limit=f"{template.resource_limits.memory_mb}m",
-                    pids_limit=template.resource_limits.pids_limit,
-                    cap_drop=["ALL"],
+                    mem_limit=f"{limits.memory_mb}m",
+                    memswap_limit=f"{limits.memory_mb}m",
+                    pids_limit=limits.pids_limit,
+                    cpu_period=limits.cpu_period,
+                    cpu_quota=limits.cpu_quota,
+                    cap_drop=security.drop_capabilities,
                     security_opt=["no-new-privileges:true"],
-                    read_only=True,
-                    tmpfs={"/tmp": "size=64m,uid=1000"},
-                    user="1000:1000",
-                    volumes={workspace_path: {"bind": "/workspace", "mode": "ro"}},
-                    working_dir="/workspace",
-                ).decode("utf-8", errors="replace"),  # type: ignore[union-attr]
-            )
-        except docker.errors.ContainerError as exc:
-            raw_output = exc.stderr.decode("utf-8", errors="replace") if exc.stderr else str(exc)
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Compile error: %s", exc)
+                    read_only=security.read_only_root,
+                    tmpfs={"/tmp": security.writable_tmpfs},
+                    user=f"{security.run_as_uid}:{security.run_as_gid}",
+                    privileged=False,
+                    working_dir="/tmp",
+                    stdin_open=True,
+                )
+                sock = container.attach_socket(params={"stdin": 1, "stream": 1})
+                container.start()
+                raw_sock = getattr(sock, "_sock", sock)
+                raw_sock.sendall(payload_bytes)
+                result = container.wait(timeout=limits.timeout_seconds)
+                exit_code = int(result.get("StatusCode", 1))
+                logs = container.logs(stdout=True, stderr=True).decode("utf-8", errors="replace")
+                return exit_code, logs
+            finally:
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except Exception:
+                        pass
+                safe_destroy_container(container)
+
+        try:
+            exit_code, raw_output = await asyncio.to_thread(_compile_sync)
+        except docker.errors.ImageNotFound:
             return CompileResult(
                 success=False,
                 diagnostics=[
@@ -115,28 +156,39 @@ class CompilerService:
                         file=start_file,
                         line=None,
                         column=None,
-                        message=str(exc),
+                        message=f"Docker image '{template.docker_image}' not found. Run: docker pull {template.docker_image}",
+                        severity="error",
+                    )
+                ],
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Compile container failed: %s", exc)
+            return CompileResult(
+                success=False,
+                diagnostics=[
+                    DiagnosticMessage(
+                        file=start_file,
+                        line=None,
+                        column=None,
+                        message=f"Compilation failed: {exc}",
                         severity="error",
                     )
                 ],
             )
 
-        # Determine success from embedded exit code marker
-        success = True
-        if "__EXIT__" in raw_output:
-            parts = raw_output.rsplit("__EXIT__", 1)
-            raw_output = parts[0]
-            try:
-                success = int(parts[1].strip()) == 0
-            except ValueError:
-                success = False
-
+        success = exit_code == 0
         diagnostics = self._dispatch_parser(template.language, raw_output, start_file)
+        if not success and not diagnostics:
+            diagnostics = [
+                DiagnosticMessage(
+                    file=start_file,
+                    line=None,
+                    column=None,
+                    message=raw_output.strip() or f"Compilation failed with exit code {exit_code}.",
+                    severity="error",
+                )
+            ]
         return CompileResult(success=success, diagnostics=diagnostics, raw_output=raw_output)
-
-    # ------------------------------------------------------------------
-    # Language-specific parsers
-    # ------------------------------------------------------------------
 
     def _dispatch_parser(
         self, language: str, raw: str, start_file: str
@@ -151,22 +203,38 @@ class CompilerService:
         return self._parse_generic(raw, start_file)
 
     def _parse_javac(self, raw: str, start_file: str) -> List[DiagnosticMessage]:
-        """Parse javac output: filename.java:line: error: message"""
-        pattern = re.compile(
-            r"^(?P<file>[^:]+\.java):(?P<line>\d+):\s*(?P<severity>error|warning|note):\s*(?P<message>.+)$",
-            re.MULTILINE,
+        """Parse javac output including caret column offset when present."""
+        header_re = re.compile(
+            r"^(?P<file>(?:/tmp/work/)?[^:\r\n]+\.java):(?P<line>\d+):\s*(?P<severity>error|warning|note):\s*(?P<message>.+)$"
         )
+        lines = raw.splitlines()
         diagnostics: List[DiagnosticMessage] = []
-        for m in pattern.finditer(raw):
-            diagnostics.append(
-                DiagnosticMessage(
-                    file=m.group("file"),
-                    line=int(m.group("line")),
-                    column=None,
-                    message=m.group("message").strip(),
-                    severity=m.group("severity"),
+        i = 0
+        while i < len(lines):
+            m = header_re.match(lines[i])
+            if m:
+                file_name = m.group("file").replace("/tmp/work/", "")
+                line_num = int(m.group("line"))
+                severity = m.group("severity")
+                msg = m.group("message").strip()
+                col_num: Optional[int] = None
+                for lookahead in (1, 2):
+                    if i + lookahead < len(lines) and "^" in lines[i + lookahead]:
+                        caret_idx = lines[i + lookahead].find("^")
+                        if caret_idx >= 0:
+                            col_num = caret_idx + 1
+                            break
+                diagnostics.append(
+                    DiagnosticMessage(
+                        file=file_name,
+                        line=line_num,
+                        column=col_num,
+                        message=msg,
+                        severity=severity,
+                    )
                 )
-            )
+            i += 1
+
         if not diagnostics and raw.strip():
             diagnostics.append(
                 DiagnosticMessage(
@@ -182,14 +250,14 @@ class CompilerService:
     def _parse_gcc(self, raw: str, start_file: str) -> List[DiagnosticMessage]:
         """Parse GCC/G++ output: file:line:col: severity: message"""
         pattern = re.compile(
-            r"^(?P<file>[^:]+):(?P<line>\d+):(?P<col>\d+):\s*(?P<severity>error|warning|note):\s*(?P<message>.+)$",
+            r"^(?P<file>(?:/tmp/work/)?[^:\r\n]+):(?P<line>\d+):(?P<col>\d+):\s*(?P<severity>error|warning|note):\s*(?P<message>.+)$",
             re.MULTILINE,
         )
         diagnostics: List[DiagnosticMessage] = []
         for m in pattern.finditer(raw):
             diagnostics.append(
                 DiagnosticMessage(
-                    file=m.group("file"),
+                    file=m.group("file").replace("/tmp/work/", ""),
                     line=int(m.group("line")),
                     column=int(m.group("col")),
                     message=m.group("message").strip(),

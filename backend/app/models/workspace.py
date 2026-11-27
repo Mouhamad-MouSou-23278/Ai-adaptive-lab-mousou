@@ -12,8 +12,8 @@ class Workspace(Base):
     __tablename__ = "workspaces"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    student_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
-    lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id"), nullable=False)
+    student_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    lab_id = Column(UUID(as_uuid=True), ForeignKey("labs.id", ondelete="CASCADE"), nullable=False)
     files_path = Column(String, nullable=False)  # host path where student files are stored
     total_size_bytes = Column(BigInteger, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -21,4 +21,9 @@ class Workspace(Base):
 
     student = relationship("User", back_populates="workspaces")
     lab = relationship("Lab", back_populates="workspaces")
-    executions = relationship("Execution", back_populates="workspace")
+    executions = relationship(
+        "Execution",
+        back_populates="workspace",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )

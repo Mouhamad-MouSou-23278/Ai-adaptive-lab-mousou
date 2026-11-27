@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { TerminalSquare } from "lucide-react";
 import { getMe, login } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -36,10 +37,20 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[#F6F8FA] p-4">
+      <Link href="/" className="mb-6 flex items-center gap-2.5 text-slate-900">
+        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white">
+          <TerminalSquare className="h-4 w-4" />
+        </div>
+        <span className="text-base font-semibold tracking-tight">LabCloud Workspace</span>
+      </Link>
+
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle>Sign In to AI Lab Workspace</CardTitle>
+          <CardTitle>Sign in to your account</CardTitle>
+          <p className="text-xs text-slate-500 mt-1">
+            Use your instructor or student credentials to access virtual coding labs.
+          </p>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -48,6 +59,7 @@ export default function LoginPage() {
               <Input
                 id="email"
                 type="email"
+                placeholder="name@university.edu"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -63,7 +75,11 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && (
+              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {error}
+              </div>
+            )}
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? "Signing in..." : "Sign In"}
             </Button>
@@ -71,7 +87,7 @@ export default function LoginPage() {
           <p className="mt-4 text-center text-sm text-slate-600">
             Need an account?{" "}
             <Link href="/register" className="font-medium text-slate-900 underline">
-              Register
+              Create account
             </Link>
           </p>
         </CardContent>

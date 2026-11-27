@@ -1,12 +1,13 @@
 """
-Workspace routes: create isolated student workspace and manage workspace files.
-Strict filename validation, path traversal prevention, file count & size limits.
+Workspace routes: create isolated student workspace, manage workspace files
+(create, read, update, rename, delete) with strict security rules, and
+optional grounded compiler diagnostic explanation.
 """
 
 import os
 import re
 from pathlib import Path
-from typing import Annotated, List
+from typing import Annotated, Any, Dict, List
 from uuid import UUID
 
 import aiofiles
@@ -21,6 +22,7 @@ from app.core.database import get_db
 from app.models.lab import Lab
 from app.models.user import User, UserRole
 from app.models.workspace import Workspace
+from app.modules.environment_config.llm_extractor import llm_extractor
 from app.modules.templates.registry import registry
 
 router = APIRouter(prefix="/workspaces", tags=["workspaces"])
@@ -30,24 +32,57 @@ _SAFE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9_.-]+$")
 _DEFAULT_MAX_FILES = 50
 _DEFAULT_MAX_FILE_BYTES = 1048576  # 1 MB
 
-_STARTER_CODE = {
-    "java": (
-        "public class Main {\n"
-        "    public static void main(String[] args) {\n"
-        "        System.out.println(\"Hello, World!\");\n"
-        "    }\n"
-        "}\n"
-    ),
-    "python": "print('Hello, World!')\n",
-    "cpp": (
-        "#include <iostream>\n"
-        "int main() {\n"
-        "    std::cout << \"Hello, World!\" << std::endl;\n"
-        "    return 0;\n"
-        "}\n"
-    ),
-    "javascript": "console.log('Hello, World!');\n",
-}
+
+def _starter_code_for_lab(language: str, start_file: str, stdin_required: bool) -> str:
+    if language == "java":
+        cls = Path(start_file).stem or "Main"
+        if stdin_required:
+            return (
+                "import java.util.Scanner;\n\n"
+                f"public class {cls} {{\n"
+                "    public static void main(String[] args) {\n"
+                "        Scanner scanner = new Scanner(System.in);\n"
+                "        System.out.print(\"Enter your name: \");\n"
+                "        System.out.flush();\n"
+                "        if (scanner.hasNextLine()) {\n"
+                "            String name = scanner.nextLine();\n"
+                "            System.out.println(\"Hello, \" + name + \"!\");\n"
+                "        }\n"
+                "        scanner.close();\n"
+                "    }\n"
+                "}\n"
+            )
+        return (
+            f"public class {cls} {{\n"
+            "    public static void main(String[] args) {\n"
+            "        System.out.println(\"Hello from Java Lab!\");\n"
+            "    }\n"
+            "}\n"
+        )
+    if language == "python":
+        if stdin_required:
+            return "name = input('Enter your name: ')\nprint(f'Hello, {name}!')\n"
+        return "print('Hello from Python Lab!')\n"
+    if language == "cpp":
+        if stdin_required:
+            return (
+                "#include <iostream>\n#include <string>\n\n"
+                "int main() {\n"
+                "    std::string name;\n"
+                "    std::cout << \"Enter your name: \" << std::flush;\n"
+                "    std::getline(std::cin, name);\n"
+                "    std::cout << \"Hello, \" << name << \"!\" << std::endl;\n"
+                "    return 0;\n"
+                "}\n"
+            )
+        return (
+            "#include <iostream>\n\n"
+            "int main() {\n"
+            "    std::cout << \"Hello from C++ Lab!\" << std::endl;\n"
+            "    return 0;\n"
+            "}\n"
+        )
+    return "console.log('Hello from Node.js Lab!');\n"
 
 
 class CreateWorkspaceRequest(BaseModel):
@@ -58,10 +93,16 @@ class WorkspaceOut(BaseModel):
     id: str
     student_id: str
     lab_id: str
+    course_name: str
+    course_code: str
     template_id: str
     language: str
+    runtime_version: str
     start_file: str
     stdin_required: bool
+    persistent_workspace: bool
+    max_files: int
+    max_file_size_bytes: int
     total_size_bytes: int
 
 
@@ -80,9 +121,18 @@ class FileUpdateRequest(BaseModel):
     content: str = Field(default="")
 
 
+class FileRenameRequest(BaseModel):
+    new_name: str = Field(..., min_length=1, max_length=120)
+
+
+class ExplainErrorRequest(BaseModel):
+    filename: str
+    diagnostics: List[Dict[str, Any]]
+
+
 def validate_safe_filename(filename: str) -> str:
     """Strictly validate filename against path traversal and unsafe characters."""
-    if not filename or ".." in filename or "/" in filename or "\\" in filename:
+    if not filename or "\x00" in filename or ".." in filename or "/" in filename or "\\" in filename:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid filename: path traversal or directory separators are not allowed.",
@@ -93,6 +143,20 @@ def validate_safe_filename(filename: str) -> str:
             detail="Invalid filename: only alphanumeric, dot, underscore, and hyphen characters are allowed.",
         )
     return filename
+
+
+def _validate_extension_for_workspace(ws: Workspace, filename: str) -> None:
+    template = registry.get_template(ws.lab.template_id)
+    if template and template.file_rules.allowed_extensions:
+        ext = Path(filename).suffix.lower()
+        if ext not in template.file_rules.allowed_extensions:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Extension '{ext or '(none)'}' is not allowed for template "
+                    f"'{ws.lab.template_id}'. Allowed: {template.file_rules.allowed_extensions}"
+                ),
+            )
 
 
 def _resolve_workspace_file(workspace_dir: Path, filename: str) -> Path:
@@ -123,14 +187,23 @@ async def _get_owned_workspace(
 
 
 def _to_workspace_out(ws: Workspace) -> WorkspaceOut:
+    template = registry.get_template(ws.lab.template_id)
     return WorkspaceOut(
         id=str(ws.id),
         student_id=str(ws.student_id),
         lab_id=str(ws.lab_id),
+        course_name=ws.lab.course_name,
+        course_code=ws.lab.course_code,
         template_id=ws.lab.template_id,
         language=ws.lab.language,
+        runtime_version=ws.lab.runtime_version,
         start_file=ws.lab.start_file,
         stdin_required=ws.lab.stdin_required,
+        persistent_workspace=ws.lab.persistent_workspace,
+        max_files=template.file_rules.max_files if template else _DEFAULT_MAX_FILES,
+        max_file_size_bytes=(
+            template.file_rules.max_file_size_bytes if template else _DEFAULT_MAX_FILE_BYTES
+        ),
         total_size_bytes=ws.total_size_bytes or 0,
     )
 
@@ -160,7 +233,6 @@ async def create_workspace(
     if lab is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab not found.")
 
-    # Return existing workspace if student already has one for this lab
     existing_res = await db.execute(
         select(Workspace)
         .options(selectinload(Workspace.lab))
@@ -183,18 +255,14 @@ async def create_workspace(
     ws_dir.mkdir(parents=True, exist_ok=True)
     ws.files_path = str(ws_dir)
 
-    # Create starter file
     start_file = validate_safe_filename(lab.start_file)
-    starter_content = _STARTER_CODE.get(lab.language, "")
+    starter_content = _starter_code_for_lab(lab.language, start_file, lab.stdin_required)
     starter_path = _resolve_workspace_file(ws_dir, start_file)
     async with aiofiles.open(starter_path, "w", encoding="utf-8") as f:
         await f.write(starter_content)
 
     ws.total_size_bytes = len(starter_content.encode("utf-8"))
     await db.commit()
-    await db.refresh(ws)
-
-    # Re-load with lab relationship
     return await get_workspace(ws.id, current_user, db)
 
 
@@ -242,6 +310,8 @@ async def create_file(
     db: AsyncSession = Depends(get_db),
 ) -> FileInfo:
     ws = await _get_owned_workspace(workspace_id, current_user, db)
+    _validate_extension_for_workspace(ws, payload.name)
+
     ws_dir = Path(ws.files_path)
     ws_dir.mkdir(parents=True, exist_ok=True)
 
@@ -284,6 +354,8 @@ async def update_file(
     db: AsyncSession = Depends(get_db),
 ) -> FileInfo:
     ws = await _get_owned_workspace(workspace_id, current_user, db)
+    _validate_extension_for_workspace(ws, filename)
+
     ws_dir = Path(ws.files_path)
     target = _resolve_workspace_file(ws_dir, filename)
 
@@ -304,6 +376,33 @@ async def update_file(
     return FileInfo(name=target.name, size_bytes=content_bytes, content=payload.content)
 
 
+@router.patch("/{workspace_id}/files/{filename}", response_model=FileInfo)
+async def rename_file(
+    workspace_id: UUID,
+    filename: str,
+    payload: FileRenameRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> FileInfo:
+    ws = await _get_owned_workspace(workspace_id, current_user, db)
+    _validate_extension_for_workspace(ws, payload.new_name)
+
+    ws_dir = Path(ws.files_path)
+    src = _resolve_workspace_file(ws_dir, filename)
+    dst = _resolve_workspace_file(ws_dir, payload.new_name)
+
+    if not src.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source file not found.")
+    if dst.exists():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Destination file already exists.")
+
+    src.rename(dst)
+    async with aiofiles.open(dst, "r", encoding="utf-8", errors="replace") as f:
+        content = await f.read()
+
+    return FileInfo(name=dst.name, size_bytes=dst.stat().st_size, content=content)
+
+
 @router.delete("/{workspace_id}/files/{filename}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_file(
     workspace_id: UUID,
@@ -319,3 +418,28 @@ async def delete_file(
     target.unlink()
     ws.total_size_bytes = sum(p.stat().st_size for p in ws_dir.iterdir() if p.is_file())
     await db.commit()
+
+
+@router.post("/{workspace_id}/explain-error")
+async def explain_compiler_error(
+    workspace_id: UUID,
+    payload: ExplainErrorRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, str]:
+    """Optional, non-authoritative AI explanation grounded strictly in compiler diagnostics."""
+    ws = await _get_owned_workspace(workspace_id, current_user, db)
+    ws_dir = Path(ws.files_path)
+    target = _resolve_workspace_file(ws_dir, payload.filename)
+    source_code = ""
+    if target.exists():
+        async with aiofiles.open(target, "r", encoding="utf-8", errors="replace") as f:
+            source_code = await f.read()
+
+    explanation = await llm_extractor.explain_compiler_error(
+        language=ws.lab.language,
+        filename=payload.filename,
+        source_code=source_code,
+        diagnostics=payload.diagnostics,
+    )
+    return {"explanation": explanation}

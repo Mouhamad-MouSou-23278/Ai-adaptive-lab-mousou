@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { TerminalSquare } from "lucide-react";
 import { register } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,10 +35,20 @@ export default function RegisterPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-[#F6F8FA] p-4">
+      <Link href="/" className="mb-6 flex items-center gap-2.5 text-slate-900">
+        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white">
+          <TerminalSquare className="h-4 w-4" />
+        </div>
+        <span className="text-base font-semibold tracking-tight">LabCloud Workspace</span>
+      </Link>
+
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>Create Account</CardTitle>
+          <p className="text-xs text-slate-500 mt-1">
+            Register as a Student to run labs or as an Instructor to configure environments.
+          </p>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -45,6 +56,7 @@ export default function RegisterPage() {
               <Label htmlFor="fullName">Full Name</Label>
               <Input
                 id="fullName"
+                placeholder="Dr. Ahmed / Student Name"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -55,6 +67,7 @@ export default function RegisterPage() {
               <Input
                 id="email"
                 type="email"
+                placeholder="name@university.edu"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -66,25 +79,37 @@ export default function RegisterPage() {
                 id="password"
                 type="password"
                 required
+                minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="role">Role</Label>
-              <select
-                id="role"
-                value={role}
-                onChange={(e) => setRole(e.target.value as "student" | "instructor")}
-                className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
-              >
-                <option value="student">Student</option>
-                <option value="instructor">Instructor</option>
-              </select>
+              <Label>Account Role</Label>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {(["student", "instructor"] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setRole(r)}
+                    className={`rounded-md border px-3 py-2 text-xs font-medium capitalize transition-colors ${
+                      role === r
+                        ? "border-slate-900 bg-slate-900 text-white"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
             </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && (
+              <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {error}
+              </div>
+            )}
             <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Creating..." : "Create Account"}
+              {loading ? "Creating account..." : "Create Account"}
             </Button>
           </form>
           <p className="mt-4 text-center text-sm text-slate-600">

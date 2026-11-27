@@ -16,10 +16,17 @@ function detectLanguage(filename: string): string {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".java")) return "java";
   if (lower.endsWith(".py")) return "python";
-  if (lower.endsWith(".cpp") || lower.endsWith(".cc") || lower.endsWith(".h") || lower.endsWith(".hpp")) {
+  if (
+    lower.endsWith(".cpp") ||
+    lower.endsWith(".cc") ||
+    lower.endsWith(".h") ||
+    lower.endsWith(".hpp")
+  ) {
     return "cpp";
   }
-  if (lower.endsWith(".js") || lower.endsWith(".mjs")) return "javascript";
+  if (lower.endsWith(".js") || lower.endsWith(".mjs") || lower.endsWith(".cjs")) {
+    return "javascript";
+  }
   if (lower.endsWith(".json")) return "json";
   if (lower.endsWith(".md")) return "markdown";
   return "plaintext";
@@ -34,11 +41,16 @@ export function MonacoEditor({
   theme = "vs-dark",
 }: MonacoEditorProps) {
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const onSaveRef = useRef(onSave);
+
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  }, [onSave]);
 
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      onSave();
+      onSaveRef.current();
     });
   };
 
@@ -67,6 +79,7 @@ export function MonacoEditor({
         automaticLayout: true,
         tabSize: 4,
         scrollBeyondLastLine: false,
+        padding: { top: 12 },
       }}
     />
   );
