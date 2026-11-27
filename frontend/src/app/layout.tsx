@@ -1,31 +1,21 @@
-"use client";
-
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { useAuthStore } from "@/lib/auth";
+import type { Metadata } from "next";
+import { Providers } from "@/components/providers";
 import "./globals.css";
 
-function AuthLoader({ children }: { children: React.ReactNode }) {
-  const loadUser = useAuthStore((s) => s.loadUser);
-  useEffect(() => {
-    loadUser();
-  }, [loadUser]);
-  return <>{children}</>;
-}
+export const metadata: Metadata = {
+  title: "LabCloud — Virtual Coding Labs",
+  description: "Isolated cloud coding environments for academic courses",
+};
 
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [queryClient] = useState(() => new QueryClient());
-
   return (
     <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
-        <QueryClientProvider client={queryClient}>
-          <AuthLoader>{children}</AuthLoader>
-        </QueryClientProvider>
+      <body className="min-h-screen bg-[#F6F8FA] text-slate-900 antialiased">
+        <Providers>{children}</Providers>
       </body>
     </html>
   );
