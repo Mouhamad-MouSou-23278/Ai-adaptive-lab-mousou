@@ -461,6 +461,138 @@ async def seed_all() -> dict:
             await db.commit()
             await db.refresh(ws)
 
+            # ── Inject full Library System OOP demo files (for Animation Studio) ──
+            _LIBRARY_SYSTEM_FILES = {
+                "LibraryItem.java": (
+                    "// Abstract base class: LibraryItem\n"
+                    "public abstract class LibraryItem {\n"
+                    "    protected String title;\n"
+                    "    protected String isbn;\n"
+                    "    protected boolean checkedOut = false;\n\n"
+                    "    public LibraryItem(String title, String isbn) {\n"
+                    "        this.title = title;\n"
+                    "        this.isbn = isbn;\n"
+                    "    }\n\n"
+                    "    public abstract String getType();\n\n"
+                    "    public void checkOut() { this.checkedOut = true; }\n"
+                    "    public void returnItem() { this.checkedOut = false; }\n"
+                    "    public String getTitle() { return title; }\n"
+                    "    public String getIsbn()  { return isbn; }\n"
+                    "}\n"
+                ),
+                "Borrowable.java": (
+                    "// Interface: Borrowable\n"
+                    "public interface Borrowable {\n"
+                    "    void borrow(Member member);\n"
+                    "    void returnItem();\n"
+                    "}\n"
+                ),
+                "Member.java": (
+                    "// Member entity\n"
+                    "public class Member {\n"
+                    "    private int id;\n"
+                    "    private String name;\n\n"
+                    "    public Member(int id, String name) {\n"
+                    "        this.id = id;\n"
+                    "        this.name = name;\n"
+                    "    }\n\n"
+                    "    public int getId()     { return id; }\n"
+                    "    public String getName(){ return name; }\n"
+                    "}\n"
+                ),
+                "Book.java": (
+                    "// Book extends LibraryItem implements Borrowable\n"
+                    "public class Book extends LibraryItem implements Borrowable {\n"
+                    "    private String author;\n"
+                    "    private Member borrowedBy;\n\n"
+                    "    public Book(String title, String isbn, String author) {\n"
+                    "        super(title, isbn);\n"
+                    "        this.author = author;\n"
+                    "    }\n\n"
+                    "    @Override\n"
+                    "    public String getType() { return \"Book\"; }\n\n"
+                    "    @Override\n"
+                    "    public void borrow(Member m) {\n"
+                    "        this.checkedOut = true;\n"
+                    "        this.borrowedBy = m;\n"
+                    "    }\n\n"
+                    "    @Override\n"
+                    "    public void returnItem() {\n"
+                    "        this.checkedOut = false;\n"
+                    "        this.borrowedBy = null;\n"
+                    "    }\n\n"
+                    "    public String getAuthor() { return author; }\n"
+                    "    public Member getBorrowedBy() { return borrowedBy; }\n"
+                    "}\n"
+                ),
+                "LibraryDAO.java": (
+                    "import java.sql.*;\n\n"
+                    "// JDBC Data Access Object for Book persistence\n"
+                    "public class LibraryDAO {\n"
+                    "    public void insertBook(Book b) {\n"
+                    "        String url  = System.getenv(\"JDBC_URL\");\n"
+                    "        String user = System.getenv(\"DB_USER\");\n"
+                    "        String pass = System.getenv(\"DB_PASSWORD\");\n"
+                    "        String sql  = \"INSERT INTO books(title,isbn,author) VALUES(?,?,?)\";\n"
+                    "        try (Connection conn = DriverManager.getConnection(url, user, pass);\n"
+                    "             PreparedStatement ps = conn.prepareStatement(sql)) {\n"
+                    "            ps.setString(1, b.getTitle());\n"
+                    "            ps.setString(2, b.getIsbn());\n"
+                    "            ps.setString(3, b.getAuthor());\n"
+                    "            ps.executeUpdate();\n"
+                    "            System.out.println(\"Inserted: \" + b.getTitle());\n"
+                    "        } catch (SQLException e) {\n"
+                    "            System.err.println(\"DB error: \" + e.getMessage());\n"
+                    "        }\n"
+                    "    }\n"
+                    "}\n"
+                ),
+                "Main.java": (
+                    "// Library System — OOP + JDBC Demo\n"
+                    "public class Main {\n"
+                    "    public static void main(String[] args) {\n"
+                    "        // 1. Create a Member\n"
+                    "        Member amina = new Member(1, \"Amina\");\n\n"
+                    "        // 2. Create Books (LibraryItem subclasses)\n"
+                    "        Book cleanCode = new Book(\"Clean Code\", \"978-0132350884\", \"Robert C. Martin\");\n"
+                    "        Book effJava   = new Book(\"Effective Java\", \"978-0134685991\", \"Joshua Bloch\");\n\n"
+                    "        // 3. Demonstrate polymorphism + interface\n"
+                    "        cleanCode.borrow(amina);\n"
+                    "        System.out.println(cleanCode.getType() + \" borrowed by \" + amina.getName());\n"
+                    "        System.out.println(\"Checked out: \" + cleanCode.checkedOut);\n\n"
+                    "        // 4. Persist via JDBC DAO\n"
+                    "        LibraryDAO dao = new LibraryDAO();\n"
+                    "        dao.insertBook(cleanCode);\n"
+                    "        dao.insertBook(effJava);\n\n"
+                    "        // 5. Return book\n"
+                    "        cleanCode.returnItem();\n"
+                    "        System.out.println(\"After return — checked out: \" + cleanCode.checkedOut);\n"
+                    "    }\n"
+                    "}\n"
+                ),
+                "schema.sql": (
+                    "-- Library System schema\n"
+                    "CREATE TABLE IF NOT EXISTS books (\n"
+                    "    id     SERIAL PRIMARY KEY,\n"
+                    "    title  VARCHAR(200) NOT NULL,\n"
+                    "    isbn   VARCHAR(20)  UNIQUE,\n"
+                    "    author VARCHAR(100)\n"
+                    ");\n\n"
+                    "CREATE TABLE IF NOT EXISTS members (\n"
+                    "    id   SERIAL PRIMARY KEY,\n"
+                    "    name VARCHAR(100) NOT NULL\n"
+                    ");\n\n"
+                    "SELECT * FROM books ORDER BY id;\n"
+                ),
+            }
+            total_sz = 0
+            for fname, fcontent in _LIBRARY_SYSTEM_FILES.items():
+                fp = ws_dir / fname
+                fp.write_text(fcontent, encoding="utf-8")
+                total_sz += fp.stat().st_size
+            ws.total_size_bytes = total_sz
+            await db.commit()
+
         # 5. Populate Student A (Struggling Visual Beginner) & Student B (Excelling OOP Learner) BKT & Event Benchmark
         await learner_service.ensure_course_states(db, student_a.id, course_id)
         await learner_service.ensure_course_states(db, student_b.id, course_id)

@@ -24,6 +24,7 @@ class VisualizeTraceRequest(BaseModel):
     sql_query: Optional[str] = Field(default=None, max_length=6000)
     workspace_id: Optional[str] = None
     target_language: str = Field(default="bilingual")  # en | ar | bilingual
+    files: Optional[Dict[str, str]] = Field(default=None)  # multi-file workspace context
 
 
 @router.post("/trace")
@@ -53,4 +54,5 @@ async def trace_execution_steps(
         sql_query=body.sql_query,
         db_creds=db_creds,
         target_language=body.target_language,
+        files=body.files,
     )

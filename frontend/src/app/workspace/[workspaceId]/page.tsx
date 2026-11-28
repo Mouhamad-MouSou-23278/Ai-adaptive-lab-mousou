@@ -48,6 +48,7 @@ import { ChatItem } from "@/components/workspace/WorkspaceAIChat";
 import { FloatingAssistantWindow } from "@/components/workspace/FloatingAssistantWindow";
 import { ThemeSwitcher } from "@/components/ui/ThemeSwitcher";
 import { DiffReviewModal, DiffReviewPayload } from "@/components/workspace/DiffReviewModal";
+import CodeAnimationStudio from "@/components/workspace/CodeAnimationStudio";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -86,6 +87,7 @@ export default function WorkspacePage() {
   >(null);
   const [visualTrace, setVisualTrace] = useState<VisualizerTraceResult | null>(null);
   const [tracingVisual, setTracingVisual] = useState(false);
+  const [showAnimationStudio, setShowAnimationStudio] = useState(false);
 
   // AI IDE state
   const [showAiDrawer, setShowAiDrawer] = useState(true);
@@ -301,14 +303,20 @@ export default function WorkspacePage() {
     setForcedPanelTab("visualizer");
     try {
       const isSql = resolvedActiveFile.toLowerCase().endsWith(".sql");
+      // Build all workspace files for multi-file context
+      const allFiles: Record<string, string> = {};
+      files.forEach((f) => { allFiles[f.name] = f.content; });
       const trace = await traceCodeExecution({
         language: isSql ? "sql" : workspace?.language || "java",
         code: isSql ? "" : resolvedContent,
         sql_query: isSql ? resolvedContent : undefined,
         workspace_id: workspaceId,
         target_language: uiLang,
+        files: allFiles,
       });
       setVisualTrace(trace);
+      // Open full-screen animation studio
+      setShowAnimationStudio(true);
     } finally {
       setTracingVisual(false);
     }
@@ -721,6 +729,18 @@ export default function WorkspacePage() {
         onAccept={handleAcceptDiff}
         onReject={handleRejectDiff}
       />
+
+      {/* Full-Screen Code Animation Studio */}
+      {showAnimationStudio && visualTrace && (
+        <CodeAnimationStudio
+          trace={visualTrace}
+          sourceFiles={Object.fromEntries(files.map((f) => [f.name, f.content]))}
+          activeFile={resolvedActiveFile}
+          language={workspace?.language ?? "java"}
+          onClose={() => setShowAnimationStudio(false)}
+          initialLang={uiLang === "ar" ? "ar" : uiLang === "bilingual" ? "bilingual" : "en"}
+        />
+      )}
     </div>
   );
 }

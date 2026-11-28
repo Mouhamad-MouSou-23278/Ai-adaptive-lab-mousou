@@ -724,6 +724,7 @@ export async function traceCodeExecution(payload: {
   sql_query?: string | null;
   workspace_id?: string | null;
   target_language?: string;
+  files?: Record<string, string> | null;
 }): Promise<VisualizerTraceResult> {
   const res = await api.post<VisualizerTraceResult>("/visualizer/trace", payload);
   return res.data;

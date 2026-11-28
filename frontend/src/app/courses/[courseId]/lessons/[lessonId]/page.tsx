@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Code2, Database, Languages, Play, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Code2, Database, Languages, Sparkles, Zap } from "lucide-react";
 import {
   approveLessonVersion,
   getCourseLesson,
@@ -15,7 +15,7 @@ import {
 } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
 import { AppShell } from "@/components/layout/AppShell";
-import { CodeExecutionVisualizer } from "@/components/workspace/CodeExecutionVisualizer";
+import CodeAnimationStudio from "@/components/workspace/CodeAnimationStudio";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +29,7 @@ export default function LessonViewerPage() {
   const [lessonLang, setLessonLang] = useState<"en" | "ar">("en");
   const [lessonTrace, setLessonTrace] = useState<VisualizerTraceResult | null>(null);
   const [tracingCode, setTracingCode] = useState(false);
+  const [showStudio, setShowStudio] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
@@ -96,13 +97,15 @@ export default function LessonViewerPage() {
         target_language: "bilingual",
       });
       setLessonTrace(res);
+      setShowStudio(true);
     } finally {
       setTracingCode(false);
     }
   };
 
   return (
-    <AppShell title={lesson.title} subtitle={`Knowledge Component: ${lesson.kc_name || lesson.kc_key}`}>
+    <>
+      <AppShell title={lesson.title} subtitle={`Knowledge Component: ${lesson.kc_name || lesson.kc_key}`}>
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link href={`/courses/${courseId}`}>
@@ -222,8 +225,8 @@ export default function LessonViewerPage() {
                   className="gap-1.5 text-xs"
                   dir="ltr"
                 >
-                  <Play className="h-3.5 w-3.5" />
-                  {tracingCode ? "Tracing Execution..." : "Animate Code Step-by-Step"}
+                  <Zap className="h-3.5 w-3.5" />
+                  {tracingCode ? "Building Animation..." : "▶ Animate Full-Screen"}
                 </Button>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -243,9 +246,17 @@ export default function LessonViewerPage() {
                   </div>
                 )}
 
-                {lessonTrace && (
-                  <div dir="ltr" className="rounded-xl border border-emerald-200 overflow-hidden">
-                    <CodeExecutionVisualizer trace={lessonTrace} />
+                {lessonTrace && !showStudio && (
+                  <div className="flex justify-center">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowStudio(true)}
+                      className="gap-1.5 text-xs"
+                    >
+                      <Zap className="h-3.5 w-3.5 text-indigo-600" />
+                      Re-open Animation Studio
+                    </Button>
                   </div>
                 )}
               </CardContent>
@@ -285,5 +296,18 @@ export default function LessonViewerPage() {
         )}
       </div>
     </AppShell>
+
+    {/* Full-Screen Code Animation Studio Modal */}
+    {showStudio && lessonTrace && (
+      <CodeAnimationStudio
+        trace={lessonTrace}
+        sourceFiles={baseContent?.code_example ? { [lesson.kc_key + ".java"]: baseContent.code_example } : {}}
+        activeFile={lesson.kc_key + ".java"}
+        language="java"
+        onClose={() => setShowStudio(false)}
+        initialLang="bilingual"
+      />
+    )}
+    </>
   );
 }

@@ -216,6 +216,32 @@ export interface DiagnosticSubmitResult {
   recommendation: AdaptiveRecommendation;
 }
 
+export interface VisualizerClassDiagramNode {
+  class: string;
+  parent?: string | null;
+  implements?: string[];
+  fields: Array<{ name: string; type: string; visibility: string }>;
+  methods: Array<{ name: string; params: string; return_type: string }>;
+}
+
+export interface VisualizerJdbcFlow {
+  phase: "getConnection" | "prepareStatement" | "setParam" | "executeUpdate" | "executeQuery" | "resultSet";
+  sql?: string;
+  params?: Record<string, unknown>;
+  rows_affected?: number | null;
+}
+
+export type VisualizerAnimationHint =
+  | "new_object"
+  | "method_call"
+  | "sql_pipeline"
+  | "jdbc_bind"
+  | "inheritance_arrow"
+  | "output"
+  | "loop"
+  | "return"
+  | null;
+
 export interface VisualizerStep {
   step: number;
   line: number;
@@ -233,6 +259,11 @@ export interface VisualizerStep {
     rows: Array<Record<string, unknown>>;
   } | null;
   stdout: string;
+  // OOP / Animation enrichment fields (optional — LLM + deterministic AST)
+  inheritance_chain?: string[] | null;
+  class_diagram_node?: VisualizerClassDiagramNode | null;
+  jdbc_flow?: VisualizerJdbcFlow | null;
+  animation_hint?: VisualizerAnimationHint;
 }
 
 export interface VisualizerTraceResult {

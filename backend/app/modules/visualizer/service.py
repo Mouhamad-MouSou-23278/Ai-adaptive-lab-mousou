@@ -29,6 +29,43 @@ from app.modules.llm.chain import provider_chain
 
 logger = logging.getLogger(__name__)
 
+
+def _detect_inheritance_chain(code: str, cls_name: str) -> Optional[List[str]]:
+    """Scan code for `extends` chain and return e.g. ['LibraryItem', 'Book']."""
+    chain: List[str] = []
+    for m in re.finditer(r"class\s+(\w+)\s+extends\s+(\w+)", code):
+        child, parent = m.group(1), m.group(2)
+        if child == cls_name:
+            chain = [parent, child]
+    return chain or None
+
+
+def _extract_class_diagram_node(code: str, cls_name: str) -> Optional[Dict[str, Any]]:
+    """Extract a lightweight class diagram node for cls_name from source text."""
+    parent = None
+    implements: List[str] = []
+    m_ext = re.search(rf"class\s+{re.escape(cls_name)}\s+extends\s+(\w+)", code)
+    if m_ext:
+        parent = m_ext.group(1)
+    m_impl = re.search(rf"class\s+{re.escape(cls_name)}[^{{]*implements\s+([\w,\s]+)", code)
+    if m_impl:
+        implements = [i.strip() for i in m_impl.group(1).split(",") if i.strip()]
+    # Collect fields (simple heuristic: private/protected/public TYPE name;)
+    fields: List[Dict[str, str]] = []
+    for fm in re.finditer(r"(private|protected|public)\s+([\w\[\]<>]+)\s+(\w+)\s*;", code):
+        fields.append({"visibility": fm.group(1), "type": fm.group(2), "name": fm.group(3)})
+    # Collect methods (simple heuristic)
+    methods: List[Dict[str, str]] = []
+    for mm in re.finditer(r"(?:public|protected|private)\s+(?:static\s+)?([\w\[\]<>]+)\s+(\w+)\s*\(([^)]*)\)", code):
+        methods.append({"return_type": mm.group(1), "name": mm.group(2), "params": mm.group(3)[:60]})
+    return {
+        "class": cls_name,
+        "parent": parent,
+        "implements": implements,
+        "fields": fields[:8],
+        "methods": methods[:8],
+    }
+
 _PYTHON_TRACER_HARNESS = r'''
 import io, json, sys
 
@@ -125,13 +162,14 @@ class CodeVisualizerService:
         sql_query: Optional[str] = None,
         db_creds: Optional[Dict[str, str]] = None,
         target_language: str = "bilingual",
+        files: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         lang = language.lower().strip()
         if lang == "sql" or (sql_query and not code.strip()):
             return await self._trace_sql(sql_query or code, db_creds=db_creds)
         if lang == "python":
             return await self._trace_python(code)
-        return await self._trace_java_or_oop(code=code, language=lang, sql_query=sql_query, target_language=target_language)
+        return await self._trace_java_or_oop(code=code, language=lang, sql_query=sql_query, target_language=target_language, files=files)
 
     async def _trace_python(self, code: str) -> Dict[str, Any]:
         proc = subprocess.run(
@@ -344,19 +382,28 @@ class CodeVisualizerService:
         }
 
     async def _trace_java_or_oop(
-        self, code: str, language: str, sql_query: Optional[str], target_language: str
+        self, code: str, language: str, sql_query: Optional[str], target_language: str, files: Optional[Dict[str, str]] = None
     ) -> Dict[str, Any]:
         """
         Generates structured step-by-step OOP stack/heap/JDBC execution timeline via ProviderChain,
         with clean deterministic AST fallback if all external LLMs are offline.
+        Now supports multi-file context (files dict) for inheritance/JDBC/OOP enrichment.
         """
         numbered = "\n".join(f"{i+1}: {ln}" for i, ln in enumerate(code.splitlines()))
+        # Build multi-file context snippet if provided
+        extra_files_ctx = ""
+        if files:
+            extra_files_ctx = "\n\nAdditional workspace files for context:\n" + "\n".join(
+                f"=== {fname} ===\n{fcontent[:1500]}" for fname, fcontent in list(files.items())[:5]
+            )
         system_prompt = (
             f"You are an exact CS1/CS2 {language.upper()} + JDBC Memory & Execution Visualizer.\n"
             "Trace how the program executes step-by-step so a university student can watch stack frames, "
             "heap OOP object references, loop counters, JDBC PreparedStatement bindings, and console output evolve.\n"
             "NEVER invent fake line numbers — strictly use line numbers shown in the numbered code.\n"
             "Keep between 4 and 12 crisp pedagogical steps. Provide BOTH English and Arabic (`_ar`) titles/explanations.\n"
+            "For OOP/inheritance steps include `inheritance_chain` and `class_diagram_node` fields.\n"
+            "For JDBC steps include `jdbc_flow` field. Always include `animation_hint`.\n"
             "Return ONLY valid JSON matching:\n"
             "{\n"
             '  "steps": [\n'
@@ -371,7 +418,11 @@ class CodeVisualizerService:
             '      "stack_frames": [{"frame": "main(String[] args)", "locals": {"x": 5, "acc": "ref->BankAccount@0x1a"}}],\n'
             '      "heap_objects": [{"id": "0x1a", "type": "BankAccount", "fields": {"balance": 100.0}}],\n'
             '      "sql_stage": null,\n'
-            '      "stdout": ""\n'
+            '      "stdout": "",\n'
+            '      "inheritance_chain": ["LibraryItem", "Book"],\n'
+            '      "class_diagram_node": {"class": "Book", "parent": "LibraryItem", "implements": ["Borrowable"], "fields": [{"name": "author", "type": "String", "visibility": "private"}], "methods": [{"name": "borrow", "params": "Member m", "return_type": "void"}]},\n'
+            '      "jdbc_flow": {"phase": "prepareStatement", "sql": "INSERT INTO books...", "params": {}, "rows_affected": 1},\n'
+            '      "animation_hint": "new_object|method_call|sql_pipeline|jdbc_bind|inheritance_arrow|output|loop|return"\n'
             "    }\n"
             "  ]\n"
             "}"
@@ -380,6 +431,7 @@ class CodeVisualizerService:
             f"Language: {language}\n"
             + (f"Linked SQL context: {sql_query}\n" if sql_query else "")
             + f"Numbered source code:\n{numbered[:6000]}"
+            + extra_files_ctx
         )
         try:
             data, provider_used = await provider_chain.generate_structured(
@@ -433,6 +485,16 @@ class CodeVisualizerService:
                     "heap_objects": list(heap),
                     "sql_stage": None,
                     "stdout": st if action == "output" else "",
+                    "inheritance_chain": _detect_inheritance_chain(code, cls_name) if action == "allocate" else None,
+                    "class_diagram_node": _extract_class_diagram_node(code, cls_name) if action == "allocate" else None,
+                    "jdbc_flow": {"phase": "prepareStatement", "sql": st[:120], "params": {}, "rows_affected": None} if action == "sql_bind" else None,
+                    "animation_hint": {
+                        "allocate": "new_object",
+                        "sql_bind": "jdbc_bind",
+                        "output": "output",
+                        "loop": "loop",
+                        "return": "return",
+                    }.get(action, "method_call"),
                 }
             )
             if len(steps_fb) >= 12:
