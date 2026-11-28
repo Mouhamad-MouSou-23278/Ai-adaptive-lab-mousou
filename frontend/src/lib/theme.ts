@@ -1,10 +1,12 @@
 import { create } from "zustand";
 
 export type AppTheme =
-  | "academic-indigo"
-  | "dark-obsidian"
   | "emerald-lablight"
-  | "warm-paper";
+  | "warm-paper"
+  | "academic-indigo"
+  | "dark-obsidian";
+
+export type UILanguage = "en" | "ar" | "bilingual";
 
 export interface ThemeMeta {
   id: AppTheme;
@@ -17,40 +19,41 @@ export interface ThemeMeta {
 
 export const THEMES: ThemeMeta[] = [
   {
-    id: "academic-indigo",
-    label: "Academic Indigo",
-    description: "Crisp university studio with indigo & cyan accents",
-    swatchBg: "#f4f6fb",
-    swatchAccent: "#4f46e5",
-    isDark: false,
-  },
-  {
-    id: "dark-obsidian",
-    label: "Dark Obsidian IDE",
-    description: "Low-glare midnight developer workspace",
-    swatchBg: "#0b1120",
-    swatchAccent: "#38bdf8",
-    isDark: true,
-  },
-  {
     id: "emerald-lablight",
-    label: "Emerald Lablight",
-    description: "Fresh scientific canvas with emerald tones",
-    swatchBg: "#f0fdf7",
+    label: "Eye-Care Sage",
+    description: "Soft sage green & low-glare studio canvas",
+    swatchBg: "#f2f7f4",
     swatchAccent: "#059669",
     isDark: false,
   },
   {
     id: "warm-paper",
     label: "Warm Paper",
-    description: "Scholarly cream parchment for focused reading",
-    swatchBg: "#fbf8f3",
+    description: "Comfortable ivory parchment for presentation",
+    swatchBg: "#faf6ee",
     swatchAccent: "#b45309",
     isDark: false,
   },
+  {
+    id: "academic-indigo",
+    label: "Clean Academic",
+    description: "Crisp sky slate with calm indigo accents",
+    swatchBg: "#f5f7fb",
+    swatchAccent: "#4f46e5",
+    isDark: false,
+  },
+  {
+    id: "dark-obsidian",
+    label: "Calm Obsidian IDE",
+    description: "Restful dark midnight developer mode",
+    swatchBg: "#0d1321",
+    swatchAccent: "#38bdf8",
+    isDark: true,
+  },
 ];
 
-const STORAGE_KEY = "labcloud_theme";
+const THEME_KEY = "labcloud_theme_v2";
+const LANG_KEY = "labcloud_ui_lang";
 
 function applyThemeToDom(theme: AppTheme) {
   if (typeof document !== "undefined") {
@@ -60,24 +63,38 @@ function applyThemeToDom(theme: AppTheme) {
 
 interface ThemeState {
   theme: AppTheme;
+  uiLang: UILanguage;
   setTheme: (theme: AppTheme) => void;
+  setUiLang: (lang: UILanguage) => void;
   initTheme: () => void;
 }
 
 export const useThemeStore = create<ThemeState>((set) => ({
-  theme: "academic-indigo",
+  theme: "emerald-lablight",
+  uiLang: "bilingual",
   setTheme: (theme) => {
     if (typeof window !== "undefined") {
-      localStorage.setItem(STORAGE_KEY, theme);
+      localStorage.setItem(THEME_KEY, theme);
     }
     applyThemeToDom(theme);
     set({ theme });
   },
+  setUiLang: (uiLang) => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem(LANG_KEY, uiLang);
+    }
+    set({ uiLang });
+  },
   initTheme: () => {
     if (typeof window === "undefined") return;
-    const saved = localStorage.getItem(STORAGE_KEY) as AppTheme | null;
-    const valid = THEMES.some((t) => t.id === saved) ? (saved as AppTheme) : "academic-indigo";
-    applyThemeToDom(valid);
-    set({ theme: valid });
+    const saved = localStorage.getItem(THEME_KEY) as AppTheme | null;
+    const validTheme = THEMES.some((t) => t.id === saved) ? (saved as AppTheme) : "emerald-lablight";
+    const savedLang = localStorage.getItem(LANG_KEY) as UILanguage | null;
+    const validLang: UILanguage =
+      savedLang === "en" || savedLang === "ar" || savedLang === "bilingual"
+        ? savedLang
+        : "bilingual";
+    applyThemeToDom(validTheme);
+    set({ theme: validTheme, uiLang: validLang });
   },
 }));

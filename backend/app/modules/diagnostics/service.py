@@ -127,6 +127,7 @@ class DiagnosticsService:
                 options_json=item.options,
                 answer_key_json=item.answer_key,
                 explanation=item.explanation,
+                misconception_label=item.misconception_label,
                 difficulty=item.difficulty,
                 order_index=idx,
             )
@@ -178,6 +179,7 @@ class DiagnosticsService:
                 "options": ["public", "private", "static", "volatile"],
                 "answer_key": {"correct_option": "private"},
                 "explanation": "`private` restricts direct field access outside the class, upholding OOP encapsulation.",
+                "misconception_label": "Encapsulation & visibility modifier confusion",
                 "difficulty": 1,
                 "kc_keys": [pick(1 if len(kcs) > 1 else 0)],
             },
@@ -194,6 +196,7 @@ class DiagnosticsService:
                 "options": [],
                 "answer_key": {"expected_output": "6"},
                 "explanation": "Even values i=2 and i=4 are added: 2 + 4 = 6.",
+                "misconception_label": "Loop condition & accumulator trace error",
                 "difficulty": 2,
                 "kc_keys": [pick(0)],
             },
@@ -209,6 +212,7 @@ class DiagnosticsService:
                 "options": [],
                 "answer_key": {"error_line": 3, "expected_keywords": ["semicolon", ";", "line 3"]},
                 "explanation": "Line 3 is missing a terminating semicolon `;` after `name = n`.",
+                "misconception_label": "Java statement syntax & compiler diagnostic reading",
                 "difficulty": 2,
                 "kc_keys": [pick(0)],
             },
@@ -219,6 +223,7 @@ class DiagnosticsService:
                 "options": [],
                 "answer_key": {"required_tokens": ["gpa >= 3.5", "DESC"]},
                 "explanation": "Use `gpa >= 3.5` in WHERE and `gpa DESC` in ORDER BY.",
+                "misconception_label": "SQL filtering & descending sort clause syntax",
                 "difficulty": 3,
                 "kc_keys": [pick(2 if len(kcs) > 2 else len(kcs) - 1)],
             },
@@ -232,6 +237,7 @@ class DiagnosticsService:
                     "forbidden_patterns": [r"\+\s*name", r"\+\s*grade"],
                 },
                 "explanation": "Always use `conn.prepareStatement(\"INSERT INTO ... VALUES (?, ?)\")` with `setString`/`setInt` to prevent SQL injection.",
+                "misconception_label": "Unsafe SQL string concatenation vs PreparedStatement binding",
                 "difficulty": 4,
                 "kc_keys": [pick(3 if len(kcs) > 3 else len(kcs) - 1)],
             },
@@ -323,6 +329,7 @@ class DiagnosticsService:
 
         feedback: List[ItemGradeFeedback] = []
         correct_count = 0
+        certain_but_wrong_count = 0
         total_score = 0.0
 
         for ans in payload.answers:
@@ -330,17 +337,24 @@ class DiagnosticsService:
             if item is None:
                 continue
             is_ok, score = grade_item_response(item.item_type, item.answer_key_json, ans.response)
+            certain_but_wrong = (ans.confidence == "certain") and (not is_ok)
             if is_ok:
                 correct_count += 1
+            if certain_but_wrong:
+                certain_but_wrong_count += 1
             total_score += score
             mapped_kcs = kcs_by_item.get(ans.item_id, [])
 
+            misc_label = getattr(item, "misconception_label", None)
             feedback.append(
                 ItemGradeFeedback(
                     item_id=ans.item_id,
                     item_type=item.item_type,
                     is_correct=is_ok,
                     score=score,
+                    confidence=ans.confidence,
+                    certain_but_wrong=certain_but_wrong,
+                    misconception_label=misc_label if not is_ok else None,
                     explanation=item.explanation,
                     kc_keys=[k.kc_key for k in mapped_kcs],
                 )
@@ -353,13 +367,22 @@ class DiagnosticsService:
                         "actor": {"id": str(student_id), "role": "student"},
                         "verb": "attempted_item",
                         "object": {"type": f"assessment_item:{item.item_type}", "id": ans.item_id},
-                        "result": {"success": is_ok, "score": score},
+                        "result": {
+                            "success": is_ok,
+                            "score": score,
+                            "error_category": "high_confidence_misconception" if certain_but_wrong else (None if is_ok else "concept_gap"),
+                        },
                         "context": {
                             "course_id": str(course.id),
                             "kc_id": str(kc.id),
                             "language": course.language,
                         },
-                        "extensions": {"x_assessment_type": assessment.assessment_type},
+                        "extensions": {
+                            "x_assessment_type": assessment.assessment_type,
+                            "x_confidence": ans.confidence,
+                            "x_certain_but_wrong": certain_but_wrong,
+                            "x_misconception": misc_label,
+                        },
                     },
                 )
                 await adaptive_engine_service.apply_bkt_evidence(
@@ -380,7 +403,10 @@ class DiagnosticsService:
                 "object": {"type": "assessment", "id": str(assessment.id)},
                 "result": {"success": avg_score >= 0.7, "score": avg_score},
                 "context": {"course_id": str(course.id), "language": course.language},
-                "extensions": {"x_items_answered": len(feedback)},
+                "extensions": {
+                    "x_items_answered": len(feedback),
+                    "x_certain_but_wrong_count": certain_but_wrong_count,
+                },
             },
         )
 
@@ -397,6 +423,7 @@ class DiagnosticsService:
             total_score=avg_score,
             correct_count=correct_count,
             total_items=len(feedback),
+            certain_but_wrong_count=certain_but_wrong_count,
             item_feedback=feedback,
             updated_kc_states=[s.model_dump() for s in states],
             recommendation=rec,

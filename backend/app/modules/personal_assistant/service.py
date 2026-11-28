@@ -33,6 +33,7 @@ class TutorAskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=3000)
     code_snippet: Optional[str] = Field(default=None, max_length=6000)
     recent_error: Optional[str] = Field(default=None, max_length=3000)
+    target_language: Optional[str] = Field(default=None)  # en | ar | bilingual
 
 
 class TutorResponseOut(BaseModel):
@@ -129,11 +130,22 @@ class PersonalLearningAssistantService:
             else "NEVER reveal a complete graded solution. Provide Socratic hints, conceptual breakdowns, and pinpoint compiler/SQL lines."
         )
 
+        lang_mode = req.target_language or getattr(profile, "preferred_language_mode", "bilingual") or "en"
+        lang_instruction = (
+            "Respond in clear Arabic (العربية) keeping Java/SQL code identifiers and keywords in English inside backticks."
+            if lang_mode == "ar"
+            else "Respond cleanly in English followed by a concise Arabic summary section (ملخص بالعربية)."
+            if lang_mode == "bilingual"
+            else "Respond cleanly in English."
+        )
+
         system_prompt = (
             "You are a supportive Academic Coding & Database Personal Tutor.\n"
-            f"Learner Experience Level: {profile.experience_level}\n"
+            f"Learner Experience Level: {profile.experience_level} (Prior coding: {getattr(profile, 'prior_programming_experience', 'basics')}, SQL: {getattr(profile, 'sql_familiarity', 'none')})\n"
             f"Preferred Explanation Style: {profile.preferred_explanation_style}\n"
+            f"Learning Pattern: {getattr(profile, 'learning_style_pattern', 'visual_traces')}\n"
             f"Preferred Hint Style: {profile.preferred_hint_style}\n"
+            f"Language Policy: {lang_instruction}\n"
             f"Course Policy: {solution_rule}\n"
             "IMPORTANT: Compiler diagnostics and BKT mastery are authoritative — never claim mastery is demonstrated when errors remain."
         )

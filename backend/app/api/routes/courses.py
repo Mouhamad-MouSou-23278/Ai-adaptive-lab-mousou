@@ -208,6 +208,30 @@ async def get_lesson(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
+@router.get("/courses/{course_id}/lessons/{lesson_id}/arabic")
+async def get_lesson_arabic(
+    course_id: UUID,
+    lesson_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, Any]:
+    res = await db.execute(select(Course).where(Course.id == course_id))
+    course = res.scalar_one_or_none()
+    if course is None:
+        raise HTTPException(status_code=404, detail="Course not found.")
+    include_unapproved = (
+        course.instructor_id == current_user.id or current_user.role == UserRole.admin
+    )
+    try:
+        return await lesson_authoring_service.get_arabic_version(
+            db, lesson_id=lesson_id, include_unapproved=include_unapproved
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
 @router.post("/courses/{course_id}/lessons/{lesson_id}/versions/{version_id}/approve")
 async def approve_lesson_version(
     course_id: UUID,

@@ -19,6 +19,7 @@ type ProfileDraft = Omit<LearnerProfile, "id" | "user_id">;
 
 function ProfileEditorForm({ initial }: { initial: LearnerProfile }) {
   const queryClient = useQueryClient();
+  const setUiLang = useThemeStore((s) => s.setUiLang);
   const [form, setForm] = useState<ProfileDraft>({
     experience_level: initial.experience_level,
     preferred_explanation_style: initial.preferred_explanation_style,
@@ -26,12 +27,18 @@ function ProfileEditorForm({ initial }: { initial: LearnerProfile }) {
     goals: initial.goals,
     daily_target_minutes: initial.daily_target_minutes,
     privacy_acknowledged: initial.privacy_acknowledged,
+    prior_programming_experience: initial.prior_programming_experience || "basics",
+    sql_familiarity: initial.sql_familiarity || "none",
+    preferred_language_mode: initial.preferred_language_mode || "bilingual",
+    learning_style_pattern: initial.learning_style_pattern || "visual_traces",
+    help_seeking_pattern: initial.help_seeking_pattern || "balanced",
   });
   const [savedBanner, setSavedBanner] = useState(false);
 
   const saveMut = useMutation({
     mutationFn: (payload: ProfileDraft) => updateLearnerProfile(payload),
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
+      setUiLang(saved.preferred_language_mode || form.preferred_language_mode);
       await queryClient.invalidateQueries({ queryKey: ["learner-profile"] });
       setSavedBanner(true);
       setTimeout(() => setSavedBanner(false), 3000);
@@ -109,6 +116,109 @@ function ProfileEditorForm({ initial }: { initial: LearnerProfile }) {
                 <option value="concrete_example">Concrete Example</option>
                 <option value="error_pointer">Compiler / Error Pointer</option>
               </select>
+            </div>
+          </div>
+
+          {/* Research-Grounded Self-Regulated Learning (SRL) & Technical Background Metadata */}
+          <div className="rounded-xl border p-4 space-y-3 themed-muted">
+            <div className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--accent-primary)" }}>
+              Research-Grounded SRL &amp; Language Profile (Drives Dynamic Roadmap Pacing)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <Label>Prior Programming Experience</Label>
+                <select
+                  value={form.prior_programming_experience}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      prior_programming_experience: e.target
+                        .value as ProfileDraft["prior_programming_experience"],
+                    })
+                  }
+                  className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="none">None (First Coding Lab)</option>
+                  <option value="basics">Loops &amp; Functions Basics</option>
+                  <option value="oop_familiar">OOP Familiar (Classes &amp; Objects)</option>
+                  <option value="experienced">Experienced Developer</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>SQL &amp; Database Familiarity</Label>
+                <select
+                  value={form.sql_familiarity}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      sql_familiarity: e.target.value as ProfileDraft["sql_familiarity"],
+                    })
+                  }
+                  className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="none">None Yet</option>
+                  <option value="basic_select">Basic SELECT / WHERE</option>
+                  <option value="joins_ddl">JOINs &amp; Schema DDL</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Explanation &amp; Lesson Language</Label>
+                <select
+                  value={form.preferred_language_mode}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      preferred_language_mode: e.target
+                        .value as ProfileDraft["preferred_language_mode"],
+                    })
+                  }
+                  className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="bilingual">Bilingual (English + العربية)</option>
+                  <option value="en">English Only</option>
+                  <option value="ar">Arabic Primarily (العربية)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>SRL Study Pattern</Label>
+                <select
+                  value={form.learning_style_pattern}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      learning_style_pattern: e.target
+                        .value as ProfileDraft["learning_style_pattern"],
+                    })
+                  }
+                  className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="visual_traces">Visual Stack/Heap Traces First</option>
+                  <option value="worked_examples">Annotated Worked Examples</option>
+                  <option value="trial_and_error">Hands-On Trial &amp; Debug</option>
+                  <option value="conceptual_first">Conceptual Mental Model First</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Help-Seeking Preference</Label>
+                <select
+                  value={form.help_seeking_pattern}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      help_seeking_pattern: e.target.value as ProfileDraft["help_seeking_pattern"],
+                    })
+                  }
+                  className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="independent">Independent (Try Longer Before Hints)</option>
+                  <option value="balanced">Balanced Scaffolding</option>
+                  <option value="early_hints">Early Guided Hints</option>
+                </select>
+              </div>
             </div>
           </div>
 

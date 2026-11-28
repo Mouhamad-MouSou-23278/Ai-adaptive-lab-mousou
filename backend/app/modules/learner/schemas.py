@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -9,6 +9,12 @@ class LearnerProfileUpdate(BaseModel):
     goals: str = Field(default="Master OOP & SQL engineering", min_length=2, max_length=1000)
     daily_target_minutes: int = Field(default=45, ge=10, le=360)
     privacy_acknowledged: bool = True
+    # Research-grounded SRL & coding background metadata (defaults preserve backwards compatibility)
+    prior_programming_experience: Literal["none", "basics", "oop_familiar", "experienced"] = "basics"
+    sql_familiarity: Literal["none", "basic_select", "joins_ddl"] = "none"
+    preferred_language_mode: Literal["en", "ar", "bilingual"] = "bilingual"
+    learning_style_pattern: Literal["visual_traces", "worked_examples", "trial_and_error", "conceptual_first"] = "visual_traces"
+    help_seeking_pattern: Literal["independent", "balanced", "early_hints"] = "balanced"
 
 
 class LearnerProfileOut(LearnerProfileUpdate):

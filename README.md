@@ -12,17 +12,18 @@ An academic cloud IDE, isolated PostgreSQL sandbox platform, and evidence-based 
 - **AI Configuration Extractor**: Extracts lab configs via structured backend catalog questions (`select`/`radio`/`checkbox`/`boolean`) without ever generating raw Dockerfiles or unsafe host commands.
 - **Human-in-the-Loop IDE AI**: Selection Explain, Security/Clean-Code Optimize, Context-Aware File+CLI Chat, and Auto-Fix — every code edit requires explicit Accept/Reject diff confirmation.
 
-### Adaptive Learning System (Builds 1–10)
+### Adaptive Learning System & Éducathon 2026 Upgrades
 1. **Course Blueprint & Prerequisite DAG (`/instructor/course-design`)**: Objectives, Knowledge Components (KCs) with BKT parameters (`p_l0`, `p_t`, `p_g`, `p_s`), acyclic prerequisite verification, and Lab-to-KC mapping.
-2. **Lesson Authoring + Approval Gate (`/courses/[courseId]/lessons/[lessonId]`)**: Fixed `concept_lab_v1` schema generated via LLM or manual editor with immutable versioning; drafts stay hidden from students until instructor approval.
-3. **Learner Profile & Preferences (`/profile`)**: Persistent experience level, explanation/hint style preferences, daily study goal, privacy acknowledgment, and 4-theme selector (*Academic Indigo*, *Dark Obsidian IDE*, *Emerald Lablight*, *Warm Paper*).
-4. **Diagnostic Assessments (`/courses/[courseId]/diagnostic`)**: All 5 item types (`multiple_choice`, `code_tracing`, `error_identification`, `code_completion`, `practical_task`) deterministically graded (answer keys stripped from student responses).
-5. **xAPI Learning Event Store (`learning_events`)**: Standardized Actor–Verb–Object–Result–Context–Extensions logging hooked into WebSocket code/SQL executions via an in-process `DomainEventBus`.
-6. **Bayesian Knowledge Tracing + Policy Rules Engine (`adaptive_engine/`)**: Pure Hexagonal domain core enforcing prerequisite readiness, error-streak remediation, teacher overrides, ML risk elevation, and explainable next actions.
-7. **Resilient Multi-Provider LLM Chain (`app/modules/llm/`)**: Chain of Responsibility + Circuit Breaker automatic failover across Gemini, Groq, OpenAI-compatible, Ollama, and deterministic fallback.
-8. **Floating AI & Adaptive Tutor Window (`FloatingAssistantWindow.tsx`)**: React 19–native Pointer Events draggable, resizable, dockable Left/Right/Floating window enforcing `attempt_before_hint` and `allow_full_solutions`.
-9. **Offline/Online ML Struggle Predictor (`backend/ml/`)**: Feature-flagged `HistGradientBoostingClassifier` trained with strict temporal anti-leakage validation (`max(train.ts) <= min(test.ts)`).
-10. **Instructor Analytics Dashboard (`/instructor/analytics/[courseId]`)**: Learning Objective coverage bars, struggle clusters, per-student recommendation explanations, and teacher override/KC-lock/reassessment controls.
+2. **Bilingual Lesson Authoring + Approval Gate (`/courses/[courseId]/lessons/[lessonId]`)**: Fixed `concept_lab_v1` schema generated via LLM or manual editor with immutable versioning, cached Arabic (`العربية`) RTL translations (`/courses/{id}/lessons/{lid}/arabic`), and embedded **Animate Code Step-by-Step** viewer.
+3. **Research-Grounded SRL Learner Profile (`/profile`)**: Persistent experience level, prior programming & SQL familiarity, SRL study/help-seeking pattern, English/Arabic/Bilingual preference, daily study goal, privacy acknowledgment, and 4 eye-care studio themes (*Eye-Care Sage*, *Warm Paper*, *Clean Academic*, *Calm Obsidian IDE*).
+4. **Confidence-Calibrated Diagnostic Assessments (`/courses/[courseId]/diagnostic`)**: All 5 item types (`multiple_choice`, `code_tracing`, `error_identification`, `code_completion`, `practical_task`) deterministically graded (answer keys stripped from student responses), plus `guessing` / `fairly_sure` / `certain` metacognitive tracking flagging *"Certain but Wrong"* misconceptions first.
+5. **Step-by-Step Code & PostgreSQL Execution Animator (`POST /visualizer/trace`)**: Interactive Stack Frames, Heap Objects, and PostgreSQL relational pipeline stage scrubber inside the IDE (`Visual Trace` tab) and lesson viewer — powered by real `sys.settrace` for Python, PostgreSQL `EXPLAIN` stage extraction for SQL, and bilingual EN/AR OOP traces.
+6. **Student Weakness ML Agent & Dynamic Personalized Roadmap (`GET /courses/{id}/weaknesses`, `GET /courses/{id}/roadmap`)**: Diagnoses ProgSnap2 error categories, high-confidence misconceptions, and ML struggle risk to assemble bespoke pacing tracks (*Scaffolded Visual*, *Guided Mastery*, *Accelerated Challenge*) unifying lessons and Virtual Labs.
+7. **xAPI Learning Event Store (`learning_events`)**: Standardized Actor–Verb–Object–Result–Context–Extensions logging hooked into WebSocket code/SQL executions via an in-process `DomainEventBus`.
+8. **Bayesian Knowledge Tracing + Policy Rules Engine (`adaptive_engine/`)**: Pure Hexagonal domain core enforcing prerequisite readiness, error-streak remediation, teacher overrides, ML risk elevation, and explainable next actions.
+9. **Auto-Cycling Multi-Model LLM Chain & Live Verifier (`app/modules/llm/`, `POST /llm/verify`)**: Auto-cycles across multiple Gemini tiers (`gemini-3.5-flash` -> `3.5-flash-lite` -> `3.1-flash-lite` -> `3-flash-preview` -> `flash-latest`) plus Groq/OpenAI/Ollama fallback, with circuit-breaker cooldowns and a live AI verification activity log.
+10. **Floating AI & Adaptive Tutor Window (`FloatingAssistantWindow.tsx`)**: React 19–native Pointer Events draggable, resizable, dockable Left/Right/Floating window enforcing `attempt_before_hint` and `allow_full_solutions`.
+11. **Offline/Online ML Struggle Predictor & Benchmark Dashboard (`backend/ml/`, `GET /adaptive/benchmark`, `/instructor/analytics/[courseId]`)**: Feature-flagged `HistGradientBoostingClassifier` trained with strict temporal anti-leakage validation (`max(train.ts) <= min(test.ts)`), displayed alongside Student A vs Student B cohort trajectories, Objective coverage, and teacher overrides.
 
 ---
 
@@ -67,7 +68,14 @@ cd backend
 .\setup_venv.ps1
 .\.venv\Scripts\alembic.exe upgrade head
 .\.venv\Scripts\python.exe scripts/create_admin.py
+.\.venv\Scripts\python.exe -m scripts.seed_demo
 ```
+
+### Seeded Showcase & Benchmark Demo Accounts (`/login` Quick Buttons)
+Running `python -m scripts.seed_demo` idempotently provisions:
+- **`test@gmail.com` / `test23278`** — Demo Admin / Full Studio showcase (accesses Instructor Studio, Analytics & Benchmark, Courses, and pre-built `Main.java` + PostgreSQL Workspace)
+- **`student_a@labcloud.edu` / `test23278`** — Student A (*Amina · Visual Beginner* with high-confidence misconceptions & remediation track)
+- **`student_b@labcloud.edu` / `test23278`** — Student B (*Karim · Accelerated OOP/SQL* benchmark comparison)
 Optional LLM provider keys in `backend/.env`:
 - `GEMINI_API_KEY` (primary), `GROQ_API_KEY`, `OPENAI_API_KEY`, or local `OLLAMA_BASE_URL`
 - Deterministic rules & fallbacks operate cleanly even without external API keys.

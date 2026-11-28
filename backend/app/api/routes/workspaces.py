@@ -209,6 +209,7 @@ class AIExplainSelectionRequest(BaseModel):
     filename: str
     selection: str = Field(default="")
     question: Optional[str] = None
+    language_mode: str = "en"
 
 
 class AIOptimizeRequest(BaseModel):
@@ -241,6 +242,7 @@ class AIChatRequest(BaseModel):
     diagnostics: List[Dict[str, Any]] = Field(default_factory=list)
     sql_error: Optional[str] = None
     history: List[AIChatMessage] = Field(default_factory=list)
+    language_mode: str = "en"
 
 
 def validate_safe_filename(filename: str) -> str:
@@ -674,6 +676,7 @@ async def ai_explain_selection(
         full_code=full_code,
         selection=payload.selection,
         question=payload.question,
+        language_mode=payload.language_mode,
     )
 
 
@@ -774,4 +777,5 @@ async def ai_chat(
         diagnostics=payload.diagnostics,
         sql_error=payload.sql_error,
         db_state=db_state,
+        language_mode=payload.language_mode,
     )

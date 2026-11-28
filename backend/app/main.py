@@ -14,6 +14,7 @@ from app.api.routes import (
     learning_events,
     adaptive,
     instructor_analytics,
+    visualizer,
 )
 from app.api.websocket import execution_gateway
 from app.core.config import settings
@@ -57,6 +58,7 @@ app.include_router(diagnostics.router)
 app.include_router(learning_events.router)
 app.include_router(adaptive.router)
 app.include_router(instructor_analytics.router)
+app.include_router(visualizer.router)
 
 
 @app.get("/health")

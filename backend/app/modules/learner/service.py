@@ -13,14 +13,7 @@ from app.modules.learner.schemas import LearnerKCStateOut, LearnerProfileOut, Le
 
 
 class LearnerService:
-    async def get_or_create_profile(self, db: AsyncSession, user_id: UUID) -> LearnerProfileOut:
-        res = await db.execute(select(LearnerProfile).where(LearnerProfile.user_id == user_id))
-        prof = res.scalar_one_or_none()
-        if prof is None:
-            prof = LearnerProfile(user_id=user_id)
-            db.add(prof)
-            await db.commit()
-            await db.refresh(prof)
+    def _to_profile_out(self, prof: LearnerProfile) -> LearnerProfileOut:
         return LearnerProfileOut(
             id=str(prof.id),
             user_id=str(prof.user_id),
@@ -30,7 +23,22 @@ class LearnerService:
             goals=prof.goals,
             daily_target_minutes=prof.daily_target_minutes,
             privacy_acknowledged=prof.privacy_acknowledged,
+            prior_programming_experience=getattr(prof, "prior_programming_experience", "basics") or "basics",
+            sql_familiarity=getattr(prof, "sql_familiarity", "none") or "none",
+            preferred_language_mode=getattr(prof, "preferred_language_mode", "bilingual") or "bilingual",
+            learning_style_pattern=getattr(prof, "learning_style_pattern", "visual_traces") or "visual_traces",
+            help_seeking_pattern=getattr(prof, "help_seeking_pattern", "balanced") or "balanced",
         )
+
+    async def get_or_create_profile(self, db: AsyncSession, user_id: UUID) -> LearnerProfileOut:
+        res = await db.execute(select(LearnerProfile).where(LearnerProfile.user_id == user_id))
+        prof = res.scalar_one_or_none()
+        if prof is None:
+            prof = LearnerProfile(user_id=user_id)
+            db.add(prof)
+            await db.commit()
+            await db.refresh(prof)
+        return self._to_profile_out(prof)
 
     async def update_profile(
         self, db: AsyncSession, user_id: UUID, payload: LearnerProfileUpdate
@@ -46,9 +54,14 @@ class LearnerService:
         prof.goals = payload.goals
         prof.daily_target_minutes = payload.daily_target_minutes
         prof.privacy_acknowledged = payload.privacy_acknowledged
+        prof.prior_programming_experience = payload.prior_programming_experience
+        prof.sql_familiarity = payload.sql_familiarity
+        prof.preferred_language_mode = payload.preferred_language_mode
+        prof.learning_style_pattern = payload.learning_style_pattern
+        prof.help_seeking_pattern = payload.help_seeking_pattern
         await db.commit()
         await db.refresh(prof)
-        return await self.get_or_create_profile(db, user_id)
+        return self._to_profile_out(prof)
 
     async def ensure_course_states(
         self, db: AsyncSession, student_id: UUID, course_id: UUID

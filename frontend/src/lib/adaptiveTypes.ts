@@ -126,6 +126,11 @@ export interface LearnerProfile {
   goals: string;
   daily_target_minutes: number;
   privacy_acknowledged: boolean;
+  prior_programming_experience: "none" | "basics" | "oop_familiar" | "experienced";
+  sql_familiarity: "none" | "basic_select" | "joins_ddl";
+  preferred_language_mode: "en" | "ar" | "bilingual";
+  learning_style_pattern: "visual_traces" | "worked_examples" | "trial_and_error" | "conceptual_first";
+  help_seeking_pattern: "independent" | "balanced" | "early_hints";
 }
 
 export interface LearnerKCState {
@@ -195,16 +200,173 @@ export interface DiagnosticSubmitResult {
   total_score: number;
   correct_count: number;
   total_items: number;
+  certain_but_wrong_count?: number;
   item_feedback: Array<{
     item_id: string;
     item_type: string;
     is_correct: boolean;
     score: number;
+    confidence?: string | null;
+    certain_but_wrong?: boolean;
+    misconception_label?: string | null;
     explanation: string;
     kc_keys: string[];
   }>;
   updated_kc_states: LearnerKCState[];
   recommendation: AdaptiveRecommendation;
+}
+
+export interface VisualizerStep {
+  step: number;
+  line: number;
+  action: string;
+  title_en: string;
+  title_ar: string;
+  explanation_en: string;
+  explanation_ar: string;
+  stack_frames: Array<{ frame: string; locals: Record<string, unknown> }>;
+  heap_objects: Array<{ id: string; type: string; fields: Record<string, unknown> }>;
+  sql_stage: {
+    clause: string;
+    detail: string;
+    columns: string[];
+    rows: Array<Record<string, unknown>>;
+  } | null;
+  stdout: string;
+}
+
+export interface VisualizerTraceResult {
+  language: string;
+  trace_source: string;
+  error: string | null;
+  steps: VisualizerStep[];
+}
+
+export interface WeaknessDiagnosticItem {
+  kc_id: string;
+  kc_key: string;
+  kc_name: string;
+  mastery_status: string;
+  p_mastery: number;
+  consecutive_errors: number;
+  hint_requests: number;
+  ml_struggle_risk: number | null;
+  weakness_score: number;
+}
+
+export interface WeaknessReport {
+  student_id: string;
+  course_id: string;
+  profile_snapshot: Record<string, string>;
+  avg_p_mastery: number;
+  objective_completion_pct: number;
+  certain_but_wrong_count: number;
+  misconceptions: Array<{
+    kc_id: string | null;
+    kc_name: string;
+    label: string;
+    occurred_at: string | null;
+  }>;
+  error_taxonomy: Record<string, number>;
+  top_bottlenecks: WeaknessDiagnosticItem[];
+  all_kc_diagnostics: WeaknessDiagnosticItem[];
+  coaching_summary_en: string;
+  coaching_summary_ar: string;
+}
+
+export interface RoadmapStep {
+  step_index: number;
+  kc_id: string;
+  kc_key: string;
+  kc_name: string;
+  kc_description: string;
+  difficulty: number;
+  prerequisites: string[];
+  phase: "locked" | "mastered" | "remediate_now" | "current_focus" | "upcoming_locked_prereq" | "up_next";
+  mastery_status: string;
+  p_mastery: number;
+  ml_struggle_risk: number | null;
+  prereqs_met: boolean;
+  recommended_modality_en: string;
+  recommended_modality_ar: string;
+  lesson_id: string | null;
+  lesson_title: string | null;
+  linked_lab_id: string | null;
+  linked_lab_name: string | null;
+}
+
+export interface PersonalizedRoadmap {
+  course_id: string;
+  course_code: string;
+  course_title: string;
+  language: string;
+  pacing_mode: string;
+  pacing_label_en: string;
+  pacing_label_ar: string;
+  weakness_report: WeaknessReport;
+  steps: RoadmapStep[];
+}
+
+export interface AdaptiveBenchmarkData {
+  ml_evaluation: {
+    baseline: {
+      model_name: string;
+      accuracy: number;
+      f1_score: number;
+      roc_auc: number;
+      test_size: number;
+      positive_rate: number;
+    };
+    complex: {
+      model_name: string;
+      accuracy: number;
+      f1_score: number;
+      roc_auc: number;
+      test_size: number;
+      positive_rate: number;
+    };
+    selected: string;
+    feature_columns: string[];
+    data_rows: number;
+    train_rows: number;
+    test_rows: number;
+    leakage_check: string;
+  } | null;
+  architecture_comparison: Array<{
+    method: string;
+    interpretability: string;
+    cold_start: string;
+    captures_error_bursts: boolean;
+    accuracy_notes: string;
+  }>;
+  cohort_benchmarks: Array<{
+    student_id: string;
+    full_name: string;
+    email: string;
+    avg_p_mastery: number;
+    demonstrated_pct: number;
+    needs_support_count: number;
+    accuracy_pct: number;
+    total_attempts: number;
+  }>;
+  llm_health: Array<Record<string, unknown>>;
+  llm_activity_log: Array<Record<string, unknown>>;
+}
+
+export interface ArabicLessonResponse {
+  lesson_id: string;
+  version_id: string;
+  language: string;
+  provider_used: string;
+  ar_content: LessonContentTemplate;
+}
+
+export interface VerifyLLMResult {
+  ok: boolean;
+  provider_used: string;
+  latency_ms: number;
+  reply: string;
+  activity_count: number;
 }
 
 export interface TutorAskResponse {

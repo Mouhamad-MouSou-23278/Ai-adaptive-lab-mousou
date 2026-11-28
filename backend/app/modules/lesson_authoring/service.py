@@ -273,5 +273,87 @@ class LessonAuthoringService:
             versions=ver_outs,
         )
 
+    async def get_arabic_version(
+        self, db: AsyncSession, lesson_id: UUID, include_unapproved: bool = False
+    ) -> Dict[str, Any]:
+        """Translate and cache a clean Arabic (`العربية`) version of a lesson preserving code blocks."""
+        res = await db.execute(
+            select(Lesson).options(selectinload(Lesson.versions)).where(Lesson.id == lesson_id)
+        )
+        lesson = res.scalar_one_or_none()
+        if lesson is None:
+            raise KeyError("Lesson not found.")
+        if not include_unapproved and lesson.status != "approved":
+            raise PermissionError("Lesson not yet approved.")
+
+        ver = None
+        if lesson.active_version_id:
+            ver = next((v for v in lesson.versions if v.id == lesson.active_version_id), None)
+        if ver is None and lesson.versions:
+            ver = sorted(lesson.versions, key=lambda x: x.version_number, reverse=True)[0]
+        if ver is None:
+            raise KeyError("Lesson has no content versions.")
+
+        if ver.ar_content_json:
+            return {
+                "lesson_id": str(lesson.id),
+                "version_id": str(ver.id),
+                "language": "ar",
+                "provider_used": "cached-db",
+                "ar_content": ver.ar_content_json,
+            }
+
+        src = ver.content_json
+        system_prompt = (
+            "You are a bilingual Computer Science professor fluent in Arabic and English.\n"
+            "Translate the prose sections (`overview`, `key_concepts` headings/explanations, `common_pitfalls`, "
+            "`practice_prompt`, `alternative_explanation`) into clear Modern Standard Academic Arabic (العربية الفصحى المبسطة).\n"
+            "Keep technical programming terms like Java classes, PreparedStatement, SQL, JDBC inside backticks in English.\n"
+            "Keep `code_example` and `sql_example` UNCHANGED.\n"
+            "Return ONLY valid JSON with identical keys: overview, key_concepts, code_example_title, code_example, sql_example, common_pitfalls, practice_prompt, alternative_explanation."
+        )
+        provider_used = "deterministic-arabic-fallback"
+        try:
+            data, provider_used = await provider_chain.generate_structured(
+                system_prompt, str(src)[:5500], max_tokens=2800
+            )
+            ok, _, parsed = validate_lesson_content(data)
+            if ok and parsed:
+                ar_dict = parsed.model_dump()
+                ar_dict["code_example"] = src.get("code_example", "")
+                ar_dict["sql_example"] = src.get("sql_example")
+            else:
+                raise ValueError("Arabic translation validation failed.")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Arabic translation fallback (%s)", exc)
+            ar_dict = {
+                "overview": f"شرح الدرس باللغة العربية: {lesson.title} — {src.get('overview', '')}",
+                "key_concepts": [
+                    {
+                        "heading": f"المفهوم الأساسي {i+1}: {kc_b.get('heading', '')}",
+                        "explanation": f"{kc_b.get('explanation', '')}",
+                    }
+                    for i, kc_b in enumerate(src.get("key_concepts", []))
+                ],
+                "code_example_title": f"مثال تطبيقي: {src.get('code_example_title', '')}",
+                "code_example": src.get("code_example", ""),
+                "sql_example": src.get("sql_example"),
+                "common_pitfalls": [
+                    f"انتبه: {p}" for p in src.get("common_pitfalls", [])
+                ],
+                "practice_prompt": f"التطبيق العملي في المختبر الافتراضي: {src.get('practice_prompt', '')}",
+                "alternative_explanation": f"الشرح البديل: {src.get('alternative_explanation', '')}",
+            }
+
+        ver.ar_content_json = ar_dict
+        await db.commit()
+        return {
+            "lesson_id": str(lesson.id),
+            "version_id": str(ver.id),
+            "language": "ar",
+            "provider_used": provider_used,
+            "ar_content": ar_dict,
+        }
+
 
 lesson_authoring_service = LessonAuthoringService()

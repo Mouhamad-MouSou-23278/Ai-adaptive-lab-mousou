@@ -424,11 +424,12 @@ export async function aiExplainSelection(
   workspaceId: string,
   filename: string,
   selection: string,
-  question?: string
+  question?: string,
+  languageMode?: "en" | "ar" | "bilingual"
 ): Promise<{ explanation: string; provider_used: string }> {
   const res = await api.post<{ explanation: string; provider_used: string }>(
     `/workspaces/${workspaceId}/ai/explain`,
-    { filename, selection, question }
+    { filename, selection, question, language_mode: languageMode || "en" }
   );
   return res.data;
 }
@@ -473,6 +474,7 @@ export async function aiChat(
     diagnostics: Array<{ file: string; line: number | null; column: number | null; message: string; severity: string }>;
     sql_error?: string | null;
     history: Array<{ role: string; content: string }>;
+    language_mode?: string;
   }
 ): Promise<AIChatResponse> {
   const res = await api.post<AIChatResponse>(`/workspaces/${workspaceId}/ai/chat`, payload);
@@ -485,7 +487,9 @@ export async function aiChat(
 export * from "./adaptiveTypes";
 
 import type {
+  AdaptiveBenchmarkData,
   AdaptiveRecommendation,
+  ArabicLessonResponse,
   BlueprintCreatePayload,
   CourseBlueprint,
   DiagnosticAssessment,
@@ -495,7 +499,11 @@ import type {
   LearnerProfile,
   LessonContentTemplate,
   LessonOut,
+  PersonalizedRoadmap,
   TutorAskResponse,
+  VerifyLLMResult,
+  VisualizerTraceResult,
+  WeaknessReport,
 } from "./adaptiveTypes";
 
 export async function getCourses(): Promise<CourseBlueprint[]> {
@@ -612,7 +620,7 @@ export async function getCourseDiagnostic(courseId: string): Promise<DiagnosticA
 
 export async function submitAssessment(
   assessmentId: string,
-  answers: Array<{ item_id: string; response: string }>
+  answers: Array<{ item_id: string; response: string; confidence?: "guessing" | "fairly_sure" | "certain" }>
 ): Promise<DiagnosticSubmitResult> {
   const res = await api.post<DiagnosticSubmitResult>(`/assessments/${assessmentId}/submit`, {
     answers,
@@ -648,6 +656,7 @@ export async function askPersonalTutor(payload: {
   question: string;
   code_snippet?: string;
   recent_error?: string;
+  target_language?: string;
 }): Promise<TutorAskResponse> {
   const res = await api.post<TutorAskResponse>("/assistant/ask", payload);
   return res.data;
@@ -679,5 +688,60 @@ export async function applyTeacherOverride(
 
 export async function getLlmHealth(): Promise<{ providers: Array<Record<string, unknown>> }> {
   const res = await api.get<{ providers: Array<Record<string, unknown>> }>("/llm/health");
+  return res.data;
+}
+
+export async function getAdaptiveRoadmap(
+  courseId: string,
+  studentId?: string
+): Promise<PersonalizedRoadmap> {
+  const res = await api.get<PersonalizedRoadmap>(`/courses/${courseId}/roadmap`, {
+    params: studentId ? { student_id: studentId } : undefined,
+  });
+  return res.data;
+}
+
+export async function getAdaptiveWeaknesses(
+  courseId: string,
+  studentId?: string
+): Promise<WeaknessReport> {
+  const res = await api.get<WeaknessReport>(`/courses/${courseId}/weaknesses`, {
+    params: studentId ? { student_id: studentId } : undefined,
+  });
+  return res.data;
+}
+
+export async function getAdaptiveBenchmark(courseId?: string): Promise<AdaptiveBenchmarkData> {
+  const res = await api.get<AdaptiveBenchmarkData>("/adaptive/benchmark", {
+    params: courseId ? { course_id: courseId } : undefined,
+  });
+  return res.data;
+}
+
+export async function traceCodeExecution(payload: {
+  language: string;
+  code: string;
+  sql_query?: string | null;
+  workspace_id?: string | null;
+  target_language?: string;
+}): Promise<VisualizerTraceResult> {
+  const res = await api.post<VisualizerTraceResult>("/visualizer/trace", payload);
+  return res.data;
+}
+
+export async function getCourseLessonArabic(
+  courseId: string,
+  lessonId: string
+): Promise<ArabicLessonResponse> {
+  const res = await api.get<ArabicLessonResponse>(
+    `/courses/${courseId}/lessons/${lessonId}/arabic`
+  );
+  return res.data;
+}
+
+export async function verifyLiveLlm(prompt?: string): Promise<VerifyLLMResult> {
+  const res = await api.post<VerifyLLMResult>("/llm/verify", {
+    prompt: prompt || "What is banana purple seven in Java programming?",
+  });
   return res.data;
 }

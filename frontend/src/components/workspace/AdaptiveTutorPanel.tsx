@@ -10,6 +10,7 @@ import {
   getCourses,
   TutorAskResponse,
 } from "@/lib/api";
+import { useThemeStore } from "@/lib/theme";
 import { Diagnostic } from "@/lib/websocket";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -34,6 +35,7 @@ export function AdaptiveTutorPanel({
   diagnostics: Diagnostic[];
   sqlError: string | null;
 }) {
+  const uiLang = useThemeStore((s) => s.uiLang);
   const { data: courses = [] } = useQuery<CourseBlueprint[]>({
     queryKey: ["courses"],
     queryFn: getCourses,
@@ -81,6 +83,7 @@ export function AdaptiveTutorPanel({
         question: q,
         code_snippet: activeCode.slice(0, 3500) || undefined,
         recent_error: recentErrorBlob || undefined,
+        target_language: uiLang,
       });
       setHistory((prev) => [...prev, { id: `t_${Date.now()}`, mode, question: q, response: res }]);
     } catch {

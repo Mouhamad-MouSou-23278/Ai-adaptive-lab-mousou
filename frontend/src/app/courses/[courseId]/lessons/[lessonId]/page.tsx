@@ -4,14 +4,18 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Code2, Database, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Code2, Database, Languages, Play, Sparkles } from "lucide-react";
 import {
   approveLessonVersion,
   getCourseLesson,
+  getCourseLessonArabic,
   recordLearningEvent,
+  traceCodeExecution,
+  VisualizerTraceResult,
 } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
 import { AppShell } from "@/components/layout/AppShell";
+import { CodeExecutionVisualizer } from "@/components/workspace/CodeExecutionVisualizer";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +26,9 @@ export default function LessonViewerPage() {
   const queryClient = useQueryClient();
   const { user, loading } = useAuthStore();
   const [showAlt, setShowAlt] = useState(false);
+  const [lessonLang, setLessonLang] = useState<"en" | "ar">("en");
+  const [lessonTrace, setLessonTrace] = useState<VisualizerTraceResult | null>(null);
+  const [tracingCode, setTracingCode] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
@@ -31,6 +38,12 @@ export default function LessonViewerPage() {
     queryKey: ["lesson", courseId, lessonId],
     queryFn: () => getCourseLesson(courseId, lessonId),
     enabled: !!user && !!courseId && !!lessonId,
+  });
+
+  const { data: arLesson, isLoading: loadingAr } = useQuery({
+    queryKey: ["lesson-ar", courseId, lessonId],
+    queryFn: () => getCourseLessonArabic(courseId, lessonId),
+    enabled: !!user && !!courseId && !!lessonId && lessonLang === "ar",
   });
 
   // Record viewed_lesson xAPI telemetry once loaded cleanly
@@ -64,8 +77,29 @@ export default function LessonViewerPage() {
 
   const activeVer =
     lesson.versions.find((v) => v.id === lesson.active_version_id) || lesson.versions[0];
-  const content = activeVer?.content;
+  const baseContent = activeVer?.content;
+  const content =
+    lessonLang === "ar" && arLesson?.ar_content ? arLesson.ar_content : baseContent;
+  const isRtl = lessonLang === "ar" && !!arLesson?.ar_content;
   const isInstructor = user.role === "instructor" || user.role === "admin";
+
+  const handleAnimateLessonExample = async () => {
+    if (!baseContent) return;
+    setTracingCode(true);
+    try {
+      const code = baseContent.code_example || "";
+      const isPython = code.includes("def ") || (!code.includes(";") && !code.includes("class "));
+      const res = await traceCodeExecution({
+        language: isPython ? "python" : "java",
+        code,
+        sql_query: baseContent.sql_example || undefined,
+        target_language: "bilingual",
+      });
+      setLessonTrace(res);
+    } finally {
+      setTracingCode(false);
+    }
+  };
 
   return (
     <AppShell title={lesson.title} subtitle={`Knowledge Component: ${lesson.kc_name || lesson.kc_key}`}>
@@ -78,7 +112,28 @@ export default function LessonViewerPage() {
             </Button>
           </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border p-0.5 themed-surface">
+              <button
+                type="button"
+                onClick={() => setLessonLang("en")}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                  lessonLang === "en" ? "themed-accent-btn" : "text-slate-600"
+                }`}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => setLessonLang("ar")}
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold cursor-pointer inline-flex items-center gap-1 ${
+                  lessonLang === "ar" ? "themed-accent-btn" : "text-slate-600"
+                }`}
+              >
+                <Languages className="h-3 w-3" />
+                {loadingAr && lessonLang === "ar" ? "Translating..." : "العربية"}
+              </button>
+            </div>
             {activeVer && (
               <>
                 <Badge variant={activeVer.is_approved ? "success" : "warning"}>
@@ -103,7 +158,7 @@ export default function LessonViewerPage() {
         </div>
 
         {content ? (
-          <div className="space-y-5">
+          <div className="space-y-5" dir={isRtl ? "rtl" : "ltr"}>
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
@@ -153,14 +208,26 @@ export default function LessonViewerPage() {
             </Card>
 
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Code2 className="h-4 w-4 text-indigo-600" />
                   {content.code_example_title}
                 </CardTitle>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="teal"
+                  onClick={handleAnimateLessonExample}
+                  disabled={tracingCode}
+                  className="gap-1.5 text-xs"
+                  dir="ltr"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  {tracingCode ? "Tracing Execution..." : "Animate Code Step-by-Step"}
+                </Button>
               </CardHeader>
               <CardContent className="space-y-4">
-                <pre className="overflow-x-auto rounded-lg bg-slate-950 p-4 font-mono text-xs text-slate-100">
+                <pre dir="ltr" className="overflow-x-auto rounded-lg bg-slate-950 p-4 font-mono text-xs text-slate-100 text-left">
                   {content.code_example}
                 </pre>
 
@@ -170,9 +237,15 @@ export default function LessonViewerPage() {
                       <Database className="h-3.5 w-3.5" />
                       PostgreSQL Schema / Query Example
                     </div>
-                    <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 font-mono text-xs text-cyan-200">
+                    <pre dir="ltr" className="overflow-x-auto rounded-lg bg-slate-900 p-4 font-mono text-xs text-cyan-200 text-left">
                       {content.sql_example}
                     </pre>
+                  </div>
+                )}
+
+                {lessonTrace && (
+                  <div dir="ltr" className="rounded-xl border border-emerald-200 overflow-hidden">
+                    <CodeExecutionVisualizer trace={lessonTrace} />
                   </div>
                 )}
               </CardContent>

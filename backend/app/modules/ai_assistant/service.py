@@ -174,8 +174,28 @@ class WorkspaceAIService:
         full_code: str,
         selection: str,
         question: Optional[str] = None,
+        language_mode: str = "en",
     ) -> Dict[str, Any]:
         target_code = selection.strip() or full_code.strip()
+        lang_hint = (
+            "Respond in clear Arabic (العربية) keeping Java/SQL code symbols inside backticks."
+            if language_mode == "ar"
+            else "Respond cleanly in English followed by a clear Arabic explanation summary (ملخص بالعربية)."
+            if language_mode == "bilingual"
+            else "Respond clearly in English."
+        )
+        system_prompt = (
+            f"You are an expert {language} and SQL tutor assisting a university student inside a lab IDE.\n"
+            "Explain what the highlighted/selected code does step-by-step, clearly, concisely, and accurately.\n"
+            "Highlight any subtle bugs, edge cases, resource-management issues, or security notes.\n"
+            f"Language output rule: {lang_hint}"
+        )
+        user_prompt = (
+            f"Filename: {filename}\n"
+            f"Student Question: {question or 'Explain what this code does line-by-line and any key concepts.'}\n\n"
+            f"Selected Code:\n{_redact_secrets(target_code[:4500])}\n\n"
+            f"Surrounding File Context:\n{_redact_secrets(full_code[:4500])}"
+        )
         try:
             text, provider_used = await provider_chain.generate_text(
                 system_prompt, user_prompt, max_tokens=1100
@@ -349,6 +369,7 @@ class WorkspaceAIService:
         diagnostics: Optional[List[Dict[str, Any]]] = None,
         sql_error: Optional[str] = None,
         db_state: Optional[Dict[str, Any]] = None,
+        language_mode: str = "en",
     ) -> Dict[str, Any]:
         context_text, context_chars = _build_bounded_context(
             selected_files=selected_files,
@@ -368,9 +389,17 @@ class WorkspaceAIService:
             for m in recent_history
         )
 
+        lang_rule = (
+            "Write `reply` in clear Academic Arabic (العربية) keeping Java/SQL identifiers in English backticks."
+            if language_mode == "ar"
+            else "Write `reply` clearly in English plus a concise Arabic summary section when helpful."
+            if language_mode == "bilingual"
+            else "Write `reply` clearly in English."
+        )
         system_prompt = (
             f"You are an intelligent, security-conscious coding & database assistant inside a student's {language} IDE.\n"
             "You can see the selected workspace files, optional code selection, PostgreSQL tables, and command-line output/errors.\n"
+            f"{lang_rule}\n"
             "RULES:\n"
             "1. Only reference files, lines, errors, and table schemas visible in the context.\n"
             "2. Whenever the user asks you to MODIFY code — such as adding documentation/Javadoc comments, "

@@ -17,8 +17,11 @@ import {
 } from "lucide-react";
 import {
   applyTeacherOverride,
+  getAdaptiveBenchmark,
   getInstructorDashboard,
   getLlmHealth,
+  verifyLiveLlm,
+  VerifyLLMResult,
 } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
 import { AppShell } from "@/components/layout/AppShell";
@@ -42,6 +45,9 @@ export default function InstructorCourseDashboardPage() {
   const [ovLocked, setOvLocked] = useState(false);
   const [ovReassess, setOvReassess] = useState(false);
   const [ovBanner, setOvBanner] = useState(false);
+  const [verifyPrompt, setVerifyPrompt] = useState("What is banana purple seven in Java programming?");
+  const [verifyResult, setVerifyResult] = useState<VerifyLLMResult | null>(null);
+  const [verifyingLlm, setVerifyingLlm] = useState(false);
 
   useEffect(() => {
     if (!loading && !user) router.replace("/login");
@@ -59,6 +65,23 @@ export default function InstructorCourseDashboardPage() {
     queryFn: getLlmHealth,
     enabled: !!user && user.role !== "student",
   });
+
+  const { data: benchmark, refetch: refetchBenchmark } = useQuery({
+    queryKey: ["adaptive-benchmark", courseId],
+    queryFn: () => getAdaptiveBenchmark(courseId),
+    enabled: !!user && !!courseId && user.role !== "student",
+  });
+
+  const handleRunVerifyTest = async () => {
+    setVerifyingLlm(true);
+    try {
+      const res = await verifyLiveLlm(verifyPrompt);
+      setVerifyResult(res);
+      await refetchBenchmark();
+    } finally {
+      setVerifyingLlm(false);
+    }
+  };
 
   const overrideMut = useMutation({
     mutationFn: () => {
@@ -420,32 +443,182 @@ export default function InstructorCourseDashboardPage() {
           </Card>
         )}
 
-        {/* LLM Provider Chain Health Panel */}
+        {/* ML Benchmark, Literature Comparison & Student A vs B Trajectories */}
+        {benchmark && (
+          <Card className="border-emerald-200/80">
+            <CardHeader className="themed-muted">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Activity className="h-4 w-4 text-emerald-600" />
+                  Empirical ML Benchmark &amp; SOTA Literature Comparison
+                </CardTitle>
+                {benchmark.ml_evaluation && (
+                  <Badge variant="success">
+                    Temporal Anti-Leakage Split: {benchmark.ml_evaluation.leakage_check.toUpperCase()} (Train={benchmark.ml_evaluation.train_rows} / Test={benchmark.ml_evaluation.test_rows})
+                  </Badge>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-5 pt-4 text-xs">
+              {benchmark.ml_evaluation && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="rounded-xl border border-slate-200 p-3.5 space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase text-slate-500">
+                      Baseline ({benchmark.ml_evaluation.baseline.model_name})
+                    </div>
+                    <div className="flex gap-4 font-mono text-sm font-bold">
+                      <span>Acc: {benchmark.ml_evaluation.baseline.accuracy}</span>
+                      <span>F1: {benchmark.ml_evaluation.baseline.f1_score}</span>
+                      <span>AUC: {benchmark.ml_evaluation.baseline.roc_auc}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase text-emerald-800">
+                      Selected Serving Model ({benchmark.ml_evaluation.complex.model_name})
+                    </div>
+                    <div className="flex gap-4 font-mono text-sm font-bold text-emerald-700">
+                      <span>Acc: {benchmark.ml_evaluation.complex.accuracy}</span>
+                      <span>F1: {benchmark.ml_evaluation.complex.f1_score}</span>
+                      <span>AUC: {benchmark.ml_evaluation.complex.roc_auc}</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left">
+                  <thead className="themed-muted text-[11px] uppercase">
+                    <tr>
+                      <th className="px-3 py-2 border-b">Adaptive Architecture</th>
+                      <th className="px-3 py-2 border-b">Interpretability</th>
+                      <th className="px-3 py-2 border-b">Cold-Start</th>
+                      <th className="px-3 py-2 border-b">Error Bursts</th>
+                      <th className="px-3 py-2 border-b">Empirical Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {benchmark.architecture_comparison.map((row, idx) => (
+                      <tr key={idx} className="border-b last:border-0">
+                        <td className="px-3 py-2 font-semibold">{row.method}</td>
+                        <td className="px-3 py-2">{row.interpretability}</td>
+                        <td className="px-3 py-2">{row.cold_start}</td>
+                        <td className="px-3 py-2">
+                          <Badge variant={row.captures_error_bursts ? "success" : "outline"}>
+                            {row.captures_error_bursts ? "Yes" : "No"}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-slate-600">{row.accuracy_notes}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {benchmark.cohort_benchmarks.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold uppercase text-slate-500">
+                    Cohort Trajectory Benchmark (Student A vs Student B in Live PostgreSQL)
+                  </div>
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left">
+                      <thead className="themed-muted text-[11px] uppercase">
+                        <tr>
+                          <th className="px-3 py-2 border-b">Learner</th>
+                          <th className="px-3 py-2 border-b">Avg P(Mastery)</th>
+                          <th className="px-3 py-2 border-b">Demonstrated</th>
+                          <th className="px-3 py-2 border-b">Needs Support</th>
+                          <th className="px-3 py-2 border-b">Accuracy</th>
+                          <th className="px-3 py-2 border-b">Attempts</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {benchmark.cohort_benchmarks.map((s) => (
+                          <tr key={s.student_id} className="border-b last:border-0">
+                            <td className="px-3 py-2 font-semibold">
+                              {s.full_name} <span className="text-slate-400 font-normal">({s.email})</span>
+                            </td>
+                            <td className="px-3 py-2 font-mono font-bold">
+                              {Math.round(s.avg_p_mastery * 100)}%
+                            </td>
+                            <td className="px-3 py-2">{s.demonstrated_pct}%</td>
+                            <td className="px-3 py-2">{s.needs_support_count}</td>
+                            <td className="px-3 py-2">{s.accuracy_pct}%</td>
+                            <td className="px-3 py-2">{s.total_attempts}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* LLM Provider Chain Health & Live AI Verification Panel */}
         {llmHealth && (
           <Card className="border-slate-200">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm">
                 <Cpu className="h-4 w-4 text-slate-600" />
-                LLM Fallback Provider Chain Health (Safe Telemetry — No API Keys)
+                LLM Auto-Cycling Provider Chain Health &amp; Live AI Verification (Zero Key Exposure)
               </CardTitle>
             </CardHeader>
-            <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              {llmHealth.providers.map((p, idx) => (
-                <div key={idx} className="rounded-lg border border-slate-200 p-3 space-y-1">
-                  <div className="font-bold uppercase text-slate-900">{String(p.provider)}</div>
-                  <div className="flex items-center justify-between">
-                    <Badge variant={p.circuit_state === "CLOSED" ? "success" : "warning"}>
-                      {String(p.circuit_state)}
-                    </Badge>
-                    <span className="text-[11px] text-slate-500">
-                      {p.configured ? "Configured" : "Unconfigured"}
-                    </span>
+            <CardContent className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {llmHealth.providers.map((p, idx) => (
+                  <div key={idx} className="rounded-lg border border-slate-200 p-3 space-y-1">
+                    <div className="font-bold uppercase text-slate-900">{String(p.provider)}</div>
+                    <div className="flex items-center justify-between">
+                      <Badge variant={p.circuit_state === "CLOSED" ? "success" : "warning"}>
+                        {String(p.circuit_state)}
+                      </Badge>
+                      <span className="text-[11px] text-slate-500">
+                        {p.configured ? "Configured" : "Unconfigured"}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      OK: {String(p.success_count)} · Fail: {String(p.failure_count)}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    OK: {String(p.success_count)} · Fail: {String(p.failure_count)}
-                  </div>
+                ))}
+              </div>
+
+              {/* Educathon Live Nonsense / Real-AI Test & Activity Log */}
+              <div className="rounded-xl border border-indigo-200 p-3.5 space-y-2.5 themed-muted">
+                <div className="font-semibold text-slate-900">
+                  Live AI Verification Harness (Auto-Cycling Rotation + Activity Log)
                 </div>
-              ))}
+                <div className="flex flex-wrap gap-2">
+                  <Input
+                    value={verifyPrompt}
+                    onChange={(e) => setVerifyPrompt(e.target.value)}
+                    className="flex-1 min-w-[240px] h-8 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleRunVerifyTest}
+                    disabled={verifyingLlm}
+                    className="h-8"
+                  >
+                    {verifyingLlm ? "Calling ProviderChain..." : "Run Live AI Test"}
+                  </Button>
+                </div>
+                {verifyResult && (
+                  <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <Badge variant={verifyResult.ok ? "success" : "destructive"}>
+                        {verifyResult.ok ? "LIVE AI OK" : "FALLBACK/ERR"}
+                      </Badge>
+                      <Badge variant="indigo">Provider: {verifyResult.provider_used}</Badge>
+                      <span>{verifyResult.latency_ms} ms</span>
+                      <span>Log Entries: {verifyResult.activity_count}</span>
+                    </div>
+                    <p className="text-slate-800 whitespace-pre-wrap">{verifyResult.reply}</p>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
         )}

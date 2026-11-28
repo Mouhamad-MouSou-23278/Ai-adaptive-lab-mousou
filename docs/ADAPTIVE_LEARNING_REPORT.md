@@ -51,24 +51,42 @@ $$P(L_{t+1}) = P(L_t \mid \text{obs}) + (1 - P(L_t \mid \text{obs})) P(T)$$
 ### 3.3 React 19 Pointer Events Floating Window vs. `react-rnd`
 `react-rnd` relies on legacy `ReactDOM.findDOMNode()`, which was removed in React 19 (`react==19.3.0`). We built `frontend/src/components/workspace/FloatingAssistantWindow.tsx` directly with native **Pointer Events** (`setPointerCapture`), edge-snap docking (`dock-left`, `dock-right`, `floating`), 4-edge/corner resizing, collapse/minimize controls, `useSyncExternalStore` SSR hydration guards, and `localStorage` geometry persistence — passing React 19 ESLint hooks rules with zero warnings.
 
-### 3.4 Multi-Theme Design System
-Rather than rigid black-and-white styling, `frontend/src/lib/theme.ts`, `ThemeSwitcher.tsx`, and CSS custom properties in `globals.css` driven by `html[data-theme="..."]` provide four cohesive studio palettes:
-1. **Academic Indigo** (default sky-tinted academic slate with indigo/violet/cyan accents)
-2. **Dark Obsidian IDE** (low-glare night mode with surface contrast harmonization)
-3. **Emerald Lablight** (botanical/scientific light contrast palette)
-4. **Warm Paper** (classic low-eye-strain parchment typography)
+### 3.4 Eye-Care Multi-Theme Design System & Bilingual Experience
+Rather than rigid black-and-white styling, `frontend/src/lib/theme.ts`, `ThemeSwitcher.tsx`, and CSS custom properties in `globals.css` driven by `html[data-theme="..."]` provide four cohesive studio palettes applied uniformly via surface, muted-surface, border, header, and accent tokens:
+1. **Eye-Care Sage (`emerald-lablight`, default)** — Low-glare botanical sage background (`#f2f7f4`) with calm emerald/teal accents ideal for long presentation & coding sessions.
+2. **Warm Paper (`warm-paper`)** — Soft parchment (`#faf6ee`) with amber/teal ink contrast to eliminate harsh screen glare.
+3. **Clean Academic (`academic-indigo`)** — Crisp sky-tinted studio palette with indigo/cyan highlights.
+4. **Calm Obsidian IDE (`dark-obsidian`)** — Midnight developer canvas (`#0d1321`) with dark-mode typography and input overrides so zero half-mixed light boxes leak through.
+
+In addition, the header hosts an instant **Language Cycle Switcher** (`EN + عربي` Bilingual, `EN`, `العربية` Arabic) backed by `/courses/{courseId}/lessons/{lessonId}/arabic`, bilingual Personal Tutor responses, and bilingual Step-by-Step Visualizer narrations.
 
 ---
 
-## 4. Machine Learning Experiment & Temporal Evaluation (Build 9)
+## 4. Hackathon & Éducathon de l'IA 2026 Upgrades (V3 Feature Layer)
 
-### 4.1 Dataset Challenge & Training-Serving Separation
+Aligned with the Université Libanaise **Éducathon de l'IA 2026** evaluation framework (*Relevance 30% · AI Quality & Authenticity 25% · Feasibility 20% · Ethics & Sobriety 15% · Clarity & Demo 10%*):
+
+| Upgrade Module | Location | Key Innovation & Problem Solved |
+|---|---|---|
+| **Auto-Cycling Multi-Model `ProviderChain`** | `backend/app/modules/llm/chain.py`, `provider.py`, `config.py` | Automatically rotates across configured Gemini model tiers (`gemini-3.5-flash` -> `3.5-flash-lite` -> `3.1-flash-lite` -> `3-flash-preview` -> `flash-latest`), handles Gemini reasoning `"thought"` parts cleanly, treats HTTP 404 model deprecation (`NOT_FOUND`) cleanly, and records safe telemetry in `get_activity_log()`. |
+| **Live AI Verification & Test Harness** | `POST /llm/verify`, `GET /adaptive/benchmark`, Analytics UI | Implements the Éducathon Workshop "Is the AI Real?" harness directly in the Instructor Dashboard ("banana purple seven" nonsense probe, latency measurement, real provider name reporting, and live call activity log counter). |
+| **Step-by-Step Code & SQL Animator** | `backend/app/modules/visualizer/service.py`, `POST /visualizer/trace`, `CodeExecutionVisualizer.tsx` | Transforms intimidating Java OOP + JDBC loops and SQL queries into interactive scrubber timelines: **real `sys.settrace` runtime capture** for Python, **PostgreSQL `EXPLAIN` + relational algebra pipeline stages** (`FROM -> JOIN -> WHERE -> GROUP BY -> ORDER BY -> SELECT`), and bilingual EN+AR stack/heap traces inside both the Workspace IDE (`Visual Trace` tab) and Lesson Viewer! |
+| **Research-Grounded SRL Learner Profile** | `learner/schemas.py`, `/profile`, `models/adaptive.py` | Captures `prior_programming_experience`, `sql_familiarity`, `preferred_language_mode`, `learning_style_pattern` (visual traces vs worked examples vs trial-and-error vs conceptual first), and `help_seeking_pattern` to drive genuine personalized roadmaps. |
+| **Confidence-Calibrated Diagnostics ("Certain but Wrong")** | `diagnostics/schemas.py`, `diagnostics/service.py`, `/diagnostic` | Implements hypercorrection metacognitive measurement (`guessing` / `fairly_sure` / `certain`), surfacing high-confidence misconceptions first under **"Review These First"** and feeding `x_certain_but_wrong` into xAPI telemetry. |
+| **Student Weakness ML Micro-Agent** | `adaptive_engine/weakness_agent.py`, `GET /courses/{id}/weaknesses` | Combines ProgSnap2 error categories, consecutive error streaks, hypercorrection misconceptions, and `HistGradientBoosting` struggle risk scores to produce ranked bottleneck diagnostics and bilingual EN/AR coaching summaries. |
+| **Dynamic Personalized Roadmap** | `adaptive_engine/roadmap.py`, `GET /courses/{id}/roadmap`, `/courses/[courseId]` | Computes per-student pacing tracks (`scaffolded_visual_track`, `guided_mastery_track`, `accelerated_challenge`), unifies approved lessons + interactive Virtual Labs per Knowledge Component, and enforces prerequisite readiness cleanly. |
+
+---
+
+## 5. Machine Learning Experiment & Temporal Evaluation (Build 9)
+
+### 5.1 Dataset Challenge & Training-Serving Separation
 - **Target Public Dataset**: CodeStream (`DOI: 10.17632/n77t7z9zcr`, 5,482 iterative Java/C/C++ submissions across 202 students and 46 problems). Because Mendeley's public API endpoint returned HTTP `400` on programmatic file listing without interactive browser download, `backend/ml/data/synthetic_codestream.py` was built to synthesize a realistic CodeStream-schema submission log (5,500 rows, 200 students, 46 problems, non-linear error-streak/compile-error struggle trajectories).
 - **Feature Parity**: Both offline (`ml/feature_engineering.py`) and online (`adaptive_engine/ml_predictor.py`) compute the exact 7 features in order:
   `attempts_so_far`, `recent_error_rate`, `consecutive_errors`, `compile_error_ratio`, `hint_ratio`, `prereq_mastery_avg`, `p_mastery_bkt`.
 - **Target Label**: `label_struggle_next = 1` if the student's next submission on that Knowledge Component fails (`incorrect` or `compile_error`), `0` if `correct`.
 
-### 4.2 Temporal Split & Observed Results
+### 5.2 Temporal Split & Observed Results
 Running `.venv\Scripts\python.exe -m ml.train_pipeline` and `.venv\Scripts\python.exe -m ml.evaluate` produced:
 
 - **Total Feature Windows**: `4,505` (Train: `3,604` up to `2024-01-16 15:44:00`, Test: `901` from `2024-01-16 15:46:00`)
@@ -84,7 +102,7 @@ Notice how `HistGradientBoosting` improves classification accuracy (`0.5860` vs.
 
 ---
 
-## 5. Problems Encountered & Resolutions
+## 6. Problems Encountered & Resolutions
 
 1. **Mendeley CodeStream Direct API Download Blocked (`HTTP 400`)** -> Built deterministic `synthetic_codestream.py` matching CodeStream schema and logged live feature vectors to `ml_feature_snapshots` in PostgreSQL for seamless future retraining.
 2. **`react-rnd` Incompatibility with React 19 (`findDOMNode` removed)** -> Replaced with a zero-dependency Pointer Events `FloatingAssistantWindow.tsx` with `setPointerCapture` and edge docking.
@@ -95,7 +113,7 @@ Notice how `HistGradientBoosting` improves classification accuracy (`0.5860` vs.
 
 ---
 
-## 6. Security, Privacy & Pedagogical Safety Guarantees
+## 7. Security, Privacy & Pedagogical Safety Guarantees
 
 - **LLM Non-Authority**: Deterministic grading (`diagnostics/service.py`), compiler diagnostics (`execution/compiler.py`), BKT state transitions, and priority rules hold academic authority. All LLM lesson drafts require schema + forbidden-pattern validation (`docker run`, `--privileged`, etc.) AND manual instructor approval before students can view them.
 - **Student Data Isolation**: Student profile, KC mastery states, and xAPI learning event endpoints scope exclusively to `current_user.id`; instructor analytics routes verify `course.instructor_id == current_user.id` (or `admin`).
@@ -105,16 +123,16 @@ Notice how `HistGradientBoosting` improves classification accuracy (`0.5860` vs.
 
 ---
 
-## 7. Verification Summary
+## 8. Verification Summary
 
 - **Backend Automated Test Suite**: `.\.venv\Scripts\python.exe -m pytest tests/ -v --cov=app --cov-report=term-missing`
-  - **150 passed, 0 failed** (including unit, Hypothesis property-based, Docker compilation/stdin/network-isolation acceptance, live PostgreSQL sandbox E2E, xAPI schema, DAG cycle/topo, LLM circuit-breaker failover, ML temporal anti-leakage, security isolation, and full HTTP integration lifecycle tests).
-  - **78% total line coverage** (`4,591` statements), with **90–100%** coverage across `adaptive_engine`, `course_model/dag.py`, `diagnostics`, `learner`, `learning_analytics/schemas.py`, `instructor_analytics`, `personal_assistant`, `llm/errors.py`, and `models/adaptive.py`.
-- **Frontend Verification**: `npm run lint` (0 errors) and `npm run build` (`next build` production compilation cleanly built all 13+ Next.js App Router routes).
+  - **155 passed, 0 failed** (including unit, Hypothesis property-based, Docker compilation/stdin/network-isolation acceptance, live PostgreSQL sandbox E2E, xAPI schema, DAG cycle/topo, LLM circuit-breaker & `NOT_FOUND` failover, ML temporal anti-leakage, security isolation, step-by-step Python/SQL/Java visualizer traces, weakness/roadmap/Arabic endpoints, confidence-calibrated diagnostics, and full HTTP integration lifecycle tests).
+  - **78% total line coverage** (`5,113` statements), with **90–100%** coverage across `adaptive_engine` (BKT/Rules/Service/Weakness Agent), `course_model/dag.py`, `diagnostics`, `learner`, `learning_analytics/schemas.py`, `instructor_analytics`, `llm/errors.py`, and `models/adaptive.py`.
+- **Frontend Verification**: `npm run lint` (0 errors) and `npm run build` (`next build` production compilation cleanly built all 13 Next.js App Router pages).
 
 ---
 
-## 8. References & Sources
+## 9. References & Sources
 
 1. Corbett, A. T., & Anderson, J. R. (1995). *Knowledge tracing: Modeling the acquisition of procedural knowledge.* User Modeling and User-Adapted Interaction, 4(4), 253–278.
 2. CodeStream Dataset — Iterative Student Programming Submissions (Java/C/C++), Mendeley Data DOI: `10.17632/n77t7z9zcr`.

@@ -30,13 +30,18 @@ class Settings(BaseSettings):
     MAX_MEMORY_MB: int = 256
     MAX_PIDS: int = 50
 
-    # Multi-Provider LLM Chain & Circuit Breaker Settings
+    # Multi-Provider LLM Chain & Auto-Cycling Circuit Breaker Settings
     LLM_PROVIDER: str = "gemini"
     LLM_FALLBACK_ORDER: str = "gemini,groq,openai,ollama"
+    LLM_CYCLE_ROTATION: bool = True
     LLM_COOLDOWN_SECONDS: int = 30
     LLM_FAILURE_THRESHOLD: int = 2
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash"
+    GEMINI_FALLBACK_MODELS: str = (
+        "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite,"
+        "gemini-3-flash-preview,gemini-flash-latest,gemini-2.5-flash"
+    )
     GROQ_API_KEY: str = ""
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
     OPENAI_API_KEY: str = ""
@@ -45,8 +50,8 @@ class Settings(BaseSettings):
     OLLAMA_ENABLED: bool = False
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "llama3.2"
-    LLM_MAX_REQUESTS_PER_MINUTE: int = 25
-    LLM_REQUEST_TIMEOUT_SECONDS: int = 30
+    LLM_MAX_REQUESTS_PER_MINUTE: int = 40
+    LLM_REQUEST_TIMEOUT_SECONDS: int = 35
 
     # Feature Flags & ML Pipeline Artifact
     ENABLE_ML_RECOMMENDATIONS: bool = True

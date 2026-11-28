@@ -14,14 +14,15 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
-import { DBState, SQLStatementResult } from "@/lib/api";
+import { DBState, SQLStatementResult, VisualizerTraceResult } from "@/lib/api";
 import { Diagnostic } from "@/lib/websocket";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { DatabasePanel } from "./DatabasePanel";
+import { CodeExecutionVisualizer } from "./CodeExecutionVisualizer";
 
-type PanelTab = "stdout" | "stderr" | "diagnostics" | "database" | "status";
+type PanelTab = "stdout" | "stderr" | "diagnostics" | "database" | "visualizer" | "status";
 
 interface ExecutionPanelProps {
   wsConnected: boolean;
@@ -43,8 +44,12 @@ interface ExecutionPanelProps {
   aiExplanation: string | null;
   explaining: boolean;
   autoFixing: boolean;
+  visualTrace?: VisualizerTraceResult | null;
+  tracingVisual?: boolean;
   onRunStartFile: () => void;
   onRunActiveFile: () => void;
+  onTraceVisual?: () => void;
+  onJumpToLine?: (line: number) => void;
   onCancel: () => void;
   onSendStdin: (data: string) => void;
   onRunSql: (sql: string) => void;
@@ -77,8 +82,12 @@ export function ExecutionPanel({
   aiExplanation,
   explaining,
   autoFixing,
+  visualTrace = null,
+  tracingVisual = false,
   onRunStartFile,
   onRunActiveFile,
+  onTraceVisual,
+  onJumpToLine,
   onCancel,
   onSendStdin,
   onRunSql,
@@ -180,6 +189,23 @@ export function ExecutionPanel({
 
           {!isRunning ? (
             <>
+              {onTraceVisual && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setManualTab("visualizer");
+                    onTraceVisual();
+                  }}
+                  disabled={tracingVisual || !activeFile}
+                  className="h-8 gap-1 px-2.5 text-xs"
+                  title="Animate execution step-by-step (Stack, Heap & SQL pipeline)"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                  {tracingVisual ? "Tracing..." : "Animate"}
+                </Button>
+              )}
               {canRunActiveSeparately && (
                 <Button
                   type="button"
@@ -282,6 +308,19 @@ export function ExecutionPanel({
 
         <button
           type="button"
+          onClick={() => setTab("visualizer")}
+          className={`flex shrink-0 items-center gap-1.5 px-3 py-2 font-medium cursor-pointer ${
+            tab === "visualizer"
+              ? "border-b-2 border-emerald-600 bg-white text-emerald-700"
+              : "text-slate-500 hover:text-slate-800"
+          }`}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          Visual Trace
+        </button>
+
+        <button
+          type="button"
           onClick={() => setTab("status")}
           className={`flex shrink-0 items-center gap-1.5 px-3 py-2 font-medium cursor-pointer ${
             tab === "status"
@@ -307,6 +346,31 @@ export function ExecutionPanel({
             onRunSql={onRunSql}
             onRefreshDb={onRefreshDb}
             onResetDb={onResetDb}
+          />
+        </div>
+      ) : tab === "visualizer" ? (
+        <div className="flex-1 overflow-y-auto themed-canvas">
+          <div className="flex items-center justify-between border-b px-3 py-2 themed-surface">
+            <span className="text-xs font-semibold">
+              Step-by-Step Stack, Heap &amp; SQL Animator
+            </span>
+            {onTraceVisual && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onTraceVisual}
+                disabled={tracingVisual || !activeFile}
+                className="h-7 gap-1 text-[11px]"
+              >
+                <Sparkles className="h-3 w-3" />
+                {tracingVisual ? "Tracing..." : "Animate Step-by-Step"}
+              </Button>
+            )}
+          </div>
+          <CodeExecutionVisualizer
+            key={visualTrace?.steps?.length ? `${visualTrace.language}-${visualTrace.steps[0]?.title_en}` : "empty"}
+            trace={visualTrace}
+            onActiveLineChange={onJumpToLine}
           />
         </div>
       ) : (

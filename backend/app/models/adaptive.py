@@ -143,6 +143,7 @@ class LessonVersion(Base):
     approved_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     approved_at = Column(DateTime(timezone=True), nullable=True)
     generated_by_provider = Column(String, default="manual", nullable=False)
+    ar_content_json = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     lesson = relationship("Lesson", back_populates="versions")
@@ -177,6 +178,7 @@ class AssessmentItem(Base):
     options_json = Column(JSON, default=list, nullable=False)
     answer_key_json = Column(JSON, nullable=False)
     explanation = Column(Text, default="", nullable=False)
+    misconception_label = Column(String, nullable=True)
     difficulty = Column(Integer, default=2, nullable=False)
     order_index = Column(Integer, default=0, nullable=False)
 
@@ -208,6 +210,11 @@ class LearnerProfile(Base):
     goals = Column(Text, default="Master OOP & SQL engineering", nullable=False)
     daily_target_minutes = Column(Integer, default=45, nullable=False)
     privacy_acknowledged = Column(Boolean, default=True, nullable=False)
+    prior_programming_experience = Column(String, default="basics", nullable=False)
+    sql_familiarity = Column(String, default="none", nullable=False)
+    preferred_language_mode = Column(String, default="bilingual", nullable=False)
+    learning_style_pattern = Column(String, default="visual_traces", nullable=False)
+    help_seeking_pattern = Column(String, default="balanced", nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 

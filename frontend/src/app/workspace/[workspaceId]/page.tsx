@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Bot,
   Database,
+  Languages,
   Lightbulb,
   Moon,
   Save,
@@ -33,9 +34,12 @@ import {
   renameFile,
   resetWorkspaceDb,
   SQLStatementResult,
+  traceCodeExecution,
   updateFile,
+  VisualizerTraceResult,
 } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth";
+import { useThemeStore } from "@/lib/theme";
 import { Diagnostic, ExecutionSocketClient } from "@/lib/websocket";
 import { FileTree } from "@/components/workspace/FileTree";
 import { EditorSelectionInfo, MonacoEditor } from "@/components/workspace/MonacoEditor";
@@ -53,6 +57,7 @@ export default function WorkspacePage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { token, loading } = useAuthStore();
+  const { uiLang, setUiLang } = useThemeStore();
 
   const [activeFile, setActiveFile] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<string[]>([]);
@@ -77,8 +82,10 @@ export default function WorkspacePage() {
   const [lastSqlDurationMs, setLastSqlDurationMs] = useState<number | null>(null);
   const [lastSqlFilename, setLastSqlFilename] = useState<string | null>(null);
   const [forcedPanelTab, setForcedPanelTab] = useState<
-    "stdout" | "stderr" | "diagnostics" | "database" | "status" | null
+    "stdout" | "stderr" | "diagnostics" | "database" | "visualizer" | "status" | null
   >(null);
+  const [visualTrace, setVisualTrace] = useState<VisualizerTraceResult | null>(null);
+  const [tracingVisual, setTracingVisual] = useState(false);
 
   // AI IDE state
   const [showAiDrawer, setShowAiDrawer] = useState(true);
@@ -273,7 +280,9 @@ export default function WorkspacePage() {
       const res = await aiExplainSelection(
         workspaceId,
         resolvedActiveFile,
-        selection?.text || resolvedContent
+        selection?.text || resolvedContent,
+        undefined,
+        uiLang
       );
       setSelectionExplainCard({
         filename: resolvedActiveFile,
@@ -282,6 +291,26 @@ export default function WorkspacePage() {
       });
     } finally {
       setExplainingSelection(false);
+    }
+  };
+
+  const handleTraceVisual = async () => {
+    if (!resolvedActiveFile) return;
+    if (dirty) await handleSave();
+    setTracingVisual(true);
+    setForcedPanelTab("visualizer");
+    try {
+      const isSql = resolvedActiveFile.toLowerCase().endsWith(".sql");
+      const trace = await traceCodeExecution({
+        language: isSql ? "sql" : workspace?.language || "java",
+        code: isSql ? "" : resolvedContent,
+        sql_query: isSql ? resolvedContent : undefined,
+        workspace_id: workspaceId,
+        target_language: uiLang,
+      });
+      setVisualTrace(trace);
+    } finally {
+      setTracingVisual(false);
     }
   };
 
@@ -421,6 +450,17 @@ export default function WorkspacePage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setUiLang(uiLang === "bilingual" ? "en" : uiLang === "en" ? "ar" : "bilingual")
+            }
+            title="Switch AI & Visualizer Language (EN / Arabic / Bilingual)"
+            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold themed-surface hover:opacity-90 cursor-pointer"
+          >
+            <Languages className="h-3.5 w-3.5" />
+            <span>{uiLang === "ar" ? "العربية" : uiLang === "bilingual" ? "EN + عربي" : "EN"}</span>
+          </button>
           <ThemeSwitcher compact />
           <Button
             type="button"
@@ -615,8 +655,12 @@ export default function WorkspacePage() {
             aiExplanation={aiExplanation}
             explaining={explaining}
             autoFixing={autoFixing}
+            visualTrace={visualTrace}
+            tracingVisual={tracingVisual}
             onRunStartFile={() => runTargetFile(workspace?.start_file || resolvedActiveFile || "Main.java")}
             onRunActiveFile={() => resolvedActiveFile && runTargetFile(resolvedActiveFile)}
+            onTraceVisual={handleTraceVisual}
+            onJumpToLine={(line) => setJumpToLine({ line, column: 1 })}
             onCancel={() => wsClientRef.current?.cancelExecution()}
             onSendStdin={(data) => wsClientRef.current?.sendStdin(data)}
             onRunSql={(sqlText) =>

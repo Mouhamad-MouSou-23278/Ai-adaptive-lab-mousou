@@ -9,6 +9,8 @@ ItemType = Literal[
     "practical_task",
 ]
 
+ConfidenceLevel = Literal["guessing", "fairly_sure", "certain"]
+
 
 class DiagnosticItemIn(BaseModel):
     item_type: ItemType
@@ -17,6 +19,7 @@ class DiagnosticItemIn(BaseModel):
     options: List[str] = Field(default_factory=list)
     answer_key: Dict[str, Any]
     explanation: str = Field(default="", max_length=1500)
+    misconception_label: Optional[str] = Field(default=None, max_length=150)
     difficulty: int = Field(default=2, ge=1, le=5)
     kc_keys: List[str] = Field(..., min_length=1)
 
@@ -53,6 +56,7 @@ class StudentAssessmentOut(BaseModel):
 class ItemSubmissionAnswer(BaseModel):
     item_id: str
     response: str
+    confidence: Optional[ConfidenceLevel] = None
 
 
 class AssessmentSubmitRequest(BaseModel):
@@ -64,6 +68,9 @@ class ItemGradeFeedback(BaseModel):
     item_type: str
     is_correct: bool
     score: float
+    confidence: Optional[str] = None
+    certain_but_wrong: bool = False
+    misconception_label: Optional[str] = None
     explanation: str
     kc_keys: List[str]
 
@@ -74,6 +81,7 @@ class AssessmentSubmitResultOut(BaseModel):
     total_score: float
     correct_count: int
     total_items: int
+    certain_but_wrong_count: int = 0
     item_feedback: List[ItemGradeFeedback]
     updated_kc_states: List[Dict[str, Any]]
     recommendation: Dict[str, Any]

@@ -1,6 +1,6 @@
 """
 LLM Provider Strategy definitions and concrete implementations for:
-- Google Gemini (REST + JSON Schema mode)
+- Google Gemini (REST + Multi-Model Support + JSON Schema mode + Thinking-part handling)
 - Groq (OpenAI-compatible REST)
 - OpenAI-compatible (OpenAI / Custom endpoints)
 - Ollama (Local optional endpoint)
@@ -54,7 +54,7 @@ def _classify_http_error(provider: str, exc: httpx.HTTPStatusError) -> LLMProvid
         return LLMProviderError(
             provider,
             LLMErrorCode.RATE_LIMIT,
-            f"HTTP 429 rate limited",
+            "HTTP 429 rate limited",
             status_code=429,
             retry_after_seconds=max(retry_after, float(settings.LLM_COOLDOWN_SECONDS)),
         )
@@ -65,6 +65,14 @@ def _classify_http_error(provider: str, exc: httpx.HTTPStatusError) -> LLMProvid
             f"HTTP {status} authentication/permission rejected",
             status_code=status,
             retry_after_seconds=300.0,
+        )
+    if status == 404:
+        return LLMProviderError(
+            provider,
+            LLMErrorCode.NOT_FOUND,
+            f"HTTP 404 model unavailable: {body[:120]}",
+            status_code=404,
+            retry_after_seconds=600.0,
         )
     if status == 402:
         return LLMProviderError(
@@ -91,13 +99,13 @@ def _classify_http_error(provider: str, exc: httpx.HTTPStatusError) -> LLMProvid
 
 
 class BaseLLMProviderStrategy(ABC):
-    """Strategy interface implemented by every LLM vendor adapter."""
+    """Strategy interface implemented by every LLM vendor/model adapter."""
 
     name: str = "base"
+    model_id: str = ""
 
-    @abstractmethod
     def is_configured(self) -> bool:
-        ...
+        return False
 
     @abstractmethod
     async def generate_text(
@@ -117,8 +125,20 @@ class BaseLLMProviderStrategy(ABC):
 
 
 class GeminiStrategy(BaseLLMProviderStrategy):
-    name = "gemini"
     _BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+    def __init__(
+        self,
+        model_name: Optional[str] = None,
+        strategy_name: Optional[str] = None,
+    ) -> None:
+        self._explicit_model = model_name
+        self.model_id = model_name or settings.GEMINI_MODEL
+        self.name = strategy_name or (f"gemini:{model_name}" if model_name else "gemini")
+
+    @property
+    def _model(self) -> str:
+        return self._explicit_model or settings.GEMINI_MODEL
 
     def is_configured(self) -> bool:
         key = settings.GEMINI_API_KEY.strip()
@@ -129,11 +149,14 @@ class GeminiStrategy(BaseLLMProviderStrategy):
     ) -> str:
         if not self.is_configured():
             raise LLMProviderError(self.name, LLMErrorCode.NOT_CONFIGURED, "GEMINI_API_KEY unset")
-        url = f"{self._BASE_URL}/{settings.GEMINI_MODEL}:generateContent"
+        url = f"{self._BASE_URL}/{self._model}:generateContent"
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"parts": [{"text": user_prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens},
+            "generationConfig": {
+                "temperature": 0.2,
+                "maxOutputTokens": max(max_tokens, 2048),
+            },
         }
         return await self._call(url, payload)
 
@@ -146,14 +169,13 @@ class GeminiStrategy(BaseLLMProviderStrategy):
     ) -> Dict[str, Any]:
         if not self.is_configured():
             raise LLMProviderError(self.name, LLMErrorCode.NOT_CONFIGURED, "GEMINI_API_KEY unset")
-        url = f"{self._BASE_URL}/{settings.GEMINI_MODEL}:generateContent"
+        url = f"{self._BASE_URL}/{self._model}:generateContent"
         gen_cfg: Dict[str, Any] = {
             "temperature": 0.15,
-            "maxOutputTokens": max_tokens,
+            "maxOutputTokens": max(max_tokens, 4096),
             "responseMimeType": "application/json",
         }
         if json_schema:
-            # Gemini responseSchema accepts clean OpenAPI/JSON subset
             gen_cfg["responseJsonSchema"] = json_schema
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
@@ -172,9 +194,16 @@ class GeminiStrategy(BaseLLMProviderStrategy):
         return self._parse_json(raw)
 
     def _parse_json(self, raw: str) -> Dict[str, Any]:
+        cleaned = strip_code_fences(raw)
         try:
-            return json.loads(strip_code_fences(raw))
+            return json.loads(cleaned)
         except json.JSONDecodeError as exc:
+            match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+            if match:
+                try:
+                    return json.loads(match.group(0))
+                except json.JSONDecodeError:
+                    pass
             raise LLMProviderError(
                 self.name, LLMErrorCode.VALIDATION_ERROR, f"Invalid JSON output: {exc}"
             ) from exc
@@ -185,7 +214,14 @@ class GeminiStrategy(BaseLLMProviderStrategy):
                 resp = await client.post(url, params={"key": settings.GEMINI_API_KEY}, json=payload)
                 resp.raise_for_status()
                 data = resp.json()
-            return data["candidates"][0]["content"]["parts"][0]["text"]
+            parts = data["candidates"][0]["content"].get("parts", [])
+            # Filter out internal reasoning segments if model returns thought parts separately
+            text_parts = [p["text"] for p in parts if isinstance(p, dict) and "text" in p and not p.get("thought")]
+            if not text_parts:
+                text_parts = [p["text"] for p in parts if isinstance(p, dict) and "text" in p]
+            if not text_parts:
+                raise KeyError("Empty text in Gemini candidate parts")
+            return "".join(text_parts)
         except httpx.TimeoutException as exc:
             raise LLMProviderError(self.name, LLMErrorCode.TIMEOUT, f"Timeout: {exc}") from exc
         except httpx.HTTPStatusError as exc:
@@ -197,7 +233,7 @@ class GeminiStrategy(BaseLLMProviderStrategy):
 
 
 class OpenAICompatibleStrategy(BaseLLMProviderStrategy):
-    """Reusable strategy for OpenAI, Groq, and compatible hosted inference endpoints."""
+    """Reusable strategy for OpenAI, Groq, OpenRouter, and compatible hosted endpoints."""
 
     def __init__(
         self,
@@ -212,6 +248,7 @@ class OpenAICompatibleStrategy(BaseLLMProviderStrategy):
         self._get_model = model_getter
         self._get_base_url = base_url_getter
         self._placeholder = placeholder_token
+        self.model_id = str(model_getter() or "")
 
     def is_configured(self) -> bool:
         key = (self._get_key() or "").strip()
@@ -235,10 +272,11 @@ class OpenAICompatibleStrategy(BaseLLMProviderStrategy):
         raw = await self._call(
             system_prompt + schema_hint, user_prompt, max_tokens=max_tokens, json_mode=True
         )
+        cleaned = strip_code_fences(raw)
         try:
-            return json.loads(strip_code_fences(raw))
+            return json.loads(cleaned)
         except json.JSONDecodeError as exc:
-            match = re.search(r"\{.*\}", raw, re.DOTALL)
+            match = re.search(r"\{.*\}", cleaned, re.DOTALL)
             if match:
                 try:
                     return json.loads(match.group(0))
@@ -253,12 +291,13 @@ class OpenAICompatibleStrategy(BaseLLMProviderStrategy):
     ) -> str:
         if not self.is_configured():
             raise LLMProviderError(self.name, LLMErrorCode.NOT_CONFIGURED, f"{self.name} key unset")
+        self.model_id = str(self._get_model() or "")
         headers = {
             "Authorization": f"Bearer {self._get_key()}",
             "Content-Type": "application/json",
         }
         payload: Dict[str, Any] = {
-            "model": self._get_model(),
+            "model": self.model_id,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -290,6 +329,9 @@ class OllamaStrategy(BaseLLMProviderStrategy):
 
     name = "ollama"
 
+    def __init__(self) -> None:
+        self.model_id = settings.OLLAMA_MODEL
+
     def is_configured(self) -> bool:
         return bool(settings.OLLAMA_ENABLED and settings.OLLAMA_BASE_URL)
 
@@ -307,9 +349,16 @@ class OllamaStrategy(BaseLLMProviderStrategy):
     ) -> Dict[str, Any]:
         schema_note = f"\nSchema:\n{json.dumps(json_schema)}" if json_schema else ""
         raw = await self._call(system_prompt + schema_note, user_prompt, json_mode=True)
+        cleaned = strip_code_fences(raw)
         try:
-            return json.loads(strip_code_fences(raw))
+            return json.loads(cleaned)
         except json.JSONDecodeError as exc:
+            match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+            if match:
+                try:
+                    return json.loads(match.group(0))
+                except json.JSONDecodeError:
+                    pass
             raise LLMProviderError(
                 self.name, LLMErrorCode.VALIDATION_ERROR, f"Invalid JSON: {exc}"
             ) from exc
@@ -317,9 +366,10 @@ class OllamaStrategy(BaseLLMProviderStrategy):
     async def _call(self, system_prompt: str, user_prompt: str, json_mode: bool) -> str:
         if not self.is_configured():
             raise LLMProviderError(self.name, LLMErrorCode.NOT_CONFIGURED, "Ollama disabled")
+        self.model_id = settings.OLLAMA_MODEL
         url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
         payload: Dict[str, Any] = {
-            "model": settings.OLLAMA_MODEL,
+            "model": self.model_id,
             "stream": False,
             "messages": [
                 {"role": "system", "content": system_prompt},

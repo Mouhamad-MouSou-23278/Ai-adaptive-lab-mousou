@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { aiChat, FileInfo, ProposedEdit } from "@/lib/api";
+import { useThemeStore } from "@/lib/theme";
 import { Diagnostic } from "@/lib/websocket";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -62,6 +63,7 @@ export function WorkspaceAIChat({
   messages,
   onMessagesChange,
 }: WorkspaceAIChatProps) {
+  const uiLang = useThemeStore((s) => s.uiLang);
   const [selectedFiles, setSelectedFiles] = useState<string[]>(() =>
     activeFile ? [activeFile] : []
   );
@@ -114,6 +116,7 @@ export function WorkspaceAIChat({
         diagnostics,
         sql_error: sqlError,
         history: nextHistory.slice(-6).map((m) => ({ role: m.role, content: m.content })),
+        language_mode: uiLang,
       });
       setContextChars({ used: res.context_chars_used, budget: res.context_budget_chars });
 

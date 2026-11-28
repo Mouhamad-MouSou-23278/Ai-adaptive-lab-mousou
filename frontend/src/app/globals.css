@@ -1,61 +1,69 @@
 @import "tailwindcss";
 
 :root,
-html[data-theme="academic-indigo"] {
-  --background: #f4f6fb;
-  --foreground: #0f172a;
-  --surface: #ffffff;
-  --surface-muted: #f8fafc;
-  --border-subtle: #e0e7ff;
-  --brand-indigo: #4f46e5;
-  --brand-violet: #7c3aed;
-  --brand-teal: #0891b2;
-  --brand-emerald: #059669;
-  --hero-glow-1: rgba(79, 70, 229, 0.12);
-  --hero-glow-2: rgba(8, 145, 178, 0.12);
-}
-
-html[data-theme="dark-obsidian"] {
-  --background: #0b1120;
-  --foreground: #e2e8f0;
-  --surface: #111827;
-  --surface-muted: #1e293b;
-  --border-subtle: #1f2937;
-  --brand-indigo: #6366f1;
-  --brand-violet: #8b5cf6;
-  --brand-teal: #06b6d4;
-  --brand-emerald: #10b981;
-  --hero-glow-1: rgba(99, 102, 241, 0.18);
-  --hero-glow-2: rgba(6, 182, 212, 0.15);
-  color-scheme: dark;
-}
-
 html[data-theme="emerald-lablight"] {
-  --background: #effcf6;
-  --foreground: #064e3b;
+  --background: #f2f7f4;
+  --foreground: #142c24;
   --surface: #ffffff;
-  --surface-muted: #ecfdf5;
-  --border-subtle: #a7f3d0;
-  --brand-indigo: #059669;
-  --brand-violet: #0d9488;
-  --brand-teal: #0891b2;
-  --brand-emerald: #047857;
-  --hero-glow-1: rgba(5, 150, 105, 0.14);
-  --hero-glow-2: rgba(8, 145, 178, 0.12);
+  --surface-muted: #e9f3ed;
+  --header-bg: rgba(255, 255, 255, 0.94);
+  --border-subtle: #cfe3d8;
+  --accent-primary: #059669;
+  --accent-secondary: #0d9488;
+  --accent-soft: #ecfdf5;
+  --accent-soft-text: #065f46;
+  --hero-glow-1: rgba(5, 150, 105, 0.10);
+  --hero-glow-2: rgba(13, 148, 136, 0.10);
+  --text-muted: #4b6358;
 }
 
 html[data-theme="warm-paper"] {
-  --background: #fbf8f3;
-  --foreground: #292524;
+  --background: #faf6ee;
+  --foreground: #2b231d;
   --surface: #fffdf9;
-  --surface-muted: #f5efe6;
-  --border-subtle: #e7dfd3;
-  --brand-indigo: #b45309;
-  --brand-violet: #4338ca;
-  --brand-teal: #0f766e;
-  --brand-emerald: #15803d;
-  --hero-glow-1: rgba(180, 83, 9, 0.10);
-  --hero-glow-2: rgba(67, 56, 202, 0.09);
+  --surface-muted: #f4ece0;
+  --header-bg: rgba(255, 253, 249, 0.94);
+  --border-subtle: #e5d8c5;
+  --accent-primary: #b45309;
+  --accent-secondary: #0f766e;
+  --accent-soft: #fef3c7;
+  --accent-soft-text: #92400e;
+  --hero-glow-1: rgba(180, 83, 9, 0.08);
+  --hero-glow-2: rgba(15, 118, 110, 0.08);
+  --text-muted: #6b5b4e;
+}
+
+html[data-theme="academic-indigo"] {
+  --background: #f4f7fb;
+  --foreground: #0f172a;
+  --surface: #ffffff;
+  --surface-muted: #eef2ff;
+  --header-bg: rgba(255, 255, 255, 0.94);
+  --border-subtle: #dbe3f0;
+  --accent-primary: #4f46e5;
+  --accent-secondary: #0891b2;
+  --accent-soft: #eef2ff;
+  --accent-soft-text: #3730a3;
+  --hero-glow-1: rgba(79, 70, 229, 0.10);
+  --hero-glow-2: rgba(8, 145, 178, 0.10);
+  --text-muted: #475569;
+}
+
+html[data-theme="dark-obsidian"] {
+  --background: #0d1321;
+  --foreground: #e2e8f0;
+  --surface: #151e30;
+  --surface-muted: #1e293b;
+  --header-bg: rgba(21, 30, 48, 0.94);
+  --border-subtle: #26334a;
+  --accent-primary: #38bdf8;
+  --accent-secondary: #818cf8;
+  --accent-soft: #1e293b;
+  --accent-soft-text: #7dd3fc;
+  --hero-glow-1: rgba(56, 189, 248, 0.12);
+  --hero-glow-2: rgba(129, 140, 248, 0.10);
+  --text-muted: #94a3b8;
+  color-scheme: dark;
 }
 
 body {
@@ -72,26 +80,66 @@ body {
 
 .themed-surface {
   background-color: var(--surface);
+  color: var(--foreground);
   border-color: var(--border-subtle);
 }
 
-/* Automatic clean surface elevation for Obsidian dark theme across shared utility cards */
-html[data-theme="dark-obsidian"] .bg-white,
-html[data-theme="dark-obsidian"] .bg-\[\#f4f6fb\],
-html[data-theme="dark-obsidian"] .bg-\[\#F6F8FA\] {
+.themed-muted {
+  background-color: var(--surface-muted);
+  border-color: var(--border-subtle);
+}
+
+.themed-accent-btn {
+  background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
+  color: #ffffff;
+}
+
+/* Comprehensive cohesive theme overrides across ALL utility surfaces so no half-mixed styles remain */
+.bg-white,
+.bg-\[\#f4f6fb\],
+.bg-\[\#F6F8FA\] {
   background-color: var(--surface) !important;
   color: var(--foreground);
 }
 
-html[data-theme="dark-obsidian"] .bg-slate-50,
-html[data-theme="dark-obsidian"] .bg-slate-50\/70,
-html[data-theme="dark-obsidian"] .bg-indigo-50\/30,
-html[data-theme="dark-obsidian"] .bg-indigo-50\/40 {
+header.sticky {
+  background-color: var(--header-bg) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+.bg-slate-50,
+.bg-slate-50\/70,
+.bg-indigo-50\/30,
+.bg-indigo-50\/40,
+.bg-indigo-50\/50,
+.bg-indigo-50\/70,
+.bg-cyan-50\/30,
+.bg-violet-50\/40,
+.bg-gradient-to-r.from-indigo-50\/70,
+.bg-gradient-to-r.from-indigo-50\/50,
+.bg-gradient-to-r.from-violet-50\/70 {
   background-color: var(--surface-muted) !important;
+  background-image: none !important;
+}
+
+.border-slate-200,
+.border-slate-200\/80,
+.border-slate-300,
+.border-slate-100,
+.border-indigo-100,
+.border-indigo-100\/80,
+.border-indigo-200,
+.border-cyan-100,
+.border-cyan-200\/80,
+.border-violet-100 {
+  border-color: var(--border-subtle) !important;
 }
 
 html[data-theme="dark-obsidian"] .text-slate-900,
-html[data-theme="dark-obsidian"] .text-slate-800 {
+html[data-theme="dark-obsidian"] .text-slate-800,
+html[data-theme="dark-obsidian"] .text-indigo-900,
+html[data-theme="dark-obsidian"] .text-emerald-900,
+html[data-theme="dark-obsidian"] .text-amber-900 {
   color: #f1f5f9 !important;
 }
 
@@ -100,41 +148,39 @@ html[data-theme="dark-obsidian"] .text-slate-600 {
   color: #cbd5e1 !important;
 }
 
-html[data-theme="dark-obsidian"] .text-slate-500 {
+html[data-theme="dark-obsidian"] .text-slate-500,
+html[data-theme="dark-obsidian"] .text-slate-400 {
   color: #94a3b8 !important;
-}
-
-html[data-theme="dark-obsidian"] .border-slate-200,
-html[data-theme="dark-obsidian"] .border-slate-200\/80,
-html[data-theme="dark-obsidian"] .border-slate-300,
-html[data-theme="dark-obsidian"] .border-slate-100,
-html[data-theme="dark-obsidian"] .border-indigo-100,
-html[data-theme="dark-obsidian"] .border-indigo-100\/80 {
-  border-color: #1e293b !important;
 }
 
 html[data-theme="dark-obsidian"] input,
 html[data-theme="dark-obsidian"] textarea,
 html[data-theme="dark-obsidian"] select {
-  background-color: #0f172a !important;
+  background-color: #0b1120 !important;
   color: #f1f5f9 !important;
   border-color: #334155 !important;
+}
+
+html[data-theme="warm-paper"] .text-slate-900,
+html[data-theme="emerald-lablight"] .text-slate-900 {
+  color: var(--foreground) !important;
+}
+
+html[data-theme="warm-paper"] .text-indigo-700,
+html[data-theme="warm-paper"] .text-indigo-600,
+html[data-theme="emerald-lablight"] .text-indigo-700,
+html[data-theme="emerald-lablight"] .text-indigo-600 {
+  color: var(--accent-primary) !important;
 }
 
 .academic-hero-bg {
   background-color: var(--background);
   background-image:
     radial-gradient(at 15% 10%, var(--hero-glow-1) 0px, transparent 48%),
-    radial-gradient(at 85% 15%, var(--hero-glow-2) 0px, transparent 46%),
-    radial-gradient(at 50% 90%, rgba(124, 58, 237, 0.08) 0px, transparent 50%);
+    radial-gradient(at 85% 15%, var(--hero-glow-2) 0px, transparent 46%);
 }
 
-.academic-dots {
-  background-image: radial-gradient(rgba(79, 70, 229, 0.14) 1px, transparent 1px);
-  background-size: 22px 22px;
-}
-
-/* Crisp custom scrollbars for IDE panes */
+/* Crisp custom scrollbars */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;

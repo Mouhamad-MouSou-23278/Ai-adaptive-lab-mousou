@@ -33,6 +33,9 @@ export default function DiagnosticPage() {
   const { user, loading } = useAuthStore();
 
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [confidences, setConfidences] = useState<
+    Record<string, "guessing" | "fairly_sure" | "certain">
+  >({});
   const [result, setResult] = useState<DiagnosticSubmitResult | null>(null);
 
   useEffect(() => {
@@ -51,6 +54,7 @@ export default function DiagnosticPage() {
       const payload = assessment.items.map((it) => ({
         item_id: it.id,
         response: answers[it.id] || "",
+        confidence: confidences[it.id] || "fairly_sure",
       }));
       return submitAssessment(assessment.id, payload);
     },
@@ -107,8 +111,29 @@ export default function DiagnosticPage() {
                 <p className="text-sm text-slate-900">{result.recommendation.explanation}</p>
               </div>
 
+              {/* Certain but Wrong priority section (Hypercorrection & Educathon Workshop 2 alignment) */}
+              {result.item_feedback.some((fb) => fb.certain_but_wrong) && (
+                <div className="rounded-xl border border-rose-300 bg-rose-50/70 p-4 space-y-2">
+                  <div className="text-xs font-bold text-rose-800 uppercase">
+                    Review These First — High-Confidence Misconceptions ({result.certain_but_wrong_count ?? result.item_feedback.filter((x) => x.certain_but_wrong).length})
+                  </div>
+                  {result.item_feedback
+                    .filter((fb) => fb.certain_but_wrong)
+                    .map((fb) => (
+                      <div key={fb.item_id} className="rounded-lg border border-rose-200 bg-white p-2.5 text-xs space-y-1">
+                        <div className="font-semibold text-rose-900">
+                          {fb.kc_keys.join(", ")} {fb.misconception_label ? `· ${fb.misconception_label}` : ""}
+                        </div>
+                        <p className="text-slate-700">{fb.explanation}</p>
+                      </div>
+                    ))}
+                </div>
+              )}
+
               <div className="space-y-2.5">
-                {result.item_feedback.map((fb, idx) => (
+                {[...result.item_feedback]
+                  .sort((a, b) => Number(!!b.certain_but_wrong) - Number(!!a.certain_but_wrong))
+                  .map((fb, idx) => (
                   <div
                     key={fb.item_id}
                     className={`rounded-lg border p-3.5 text-xs space-y-1 ${
@@ -227,6 +252,40 @@ export default function DiagnosticPage() {
                       className="font-mono text-xs"
                     />
                   )}
+
+                  {/* Metacognitive Confidence Calibration (Hypercorrection / Educathon Workshop 2) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <span className="text-[11px] font-medium text-slate-600">
+                      How sure are you about this answer?
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(
+                        [
+                          ["guessing", "Guessing"],
+                          ["fairly_sure", "Fairly Sure"],
+                          ["certain", "Certain"],
+                        ] as const
+                      ).map(([lvl, label]) => {
+                        const active = (confidences[item.id] || "fairly_sure") === lvl;
+                        return (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() =>
+                              setConfidences((prev) => ({ ...prev, [item.id]: lvl }))
+                            }
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold border cursor-pointer transition-colors ${
+                              active
+                                ? "themed-accent-btn border-transparent"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-indigo-300"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
             ))}
