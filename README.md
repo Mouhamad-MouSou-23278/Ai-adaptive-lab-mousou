@@ -1,4 +1,4 @@
-# AI Lab Cloud Code Workspace + Adaptive Learning System (`LabCloud Studio v2`)
+# AI Lab Cloud Code Workspace + Adaptive Learning System (`AptaLab`)
 
 An academic cloud IDE, isolated PostgreSQL sandbox platform, and evidence-based **Adaptive Learning System**. Instructors design curriculum Blueprints, author approved lessons, provision Docker + PostgreSQL coding labs via an AI-assisted wizard, and monitor cohort progress; students complete 5-format diagnostics, learn via BKT-driven recommendations, and write Java/Python/C++/SQL code with a floating Pointer Events AI Tutor.
 
